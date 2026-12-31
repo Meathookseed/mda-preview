@@ -29,6 +29,11 @@ function lookup(s) {
 }
 // t translates a text and fills in {0}, {1}...
 const t = (s, ...args) => lookup(s).replace(/\{(\d)\}/g, (_, i) => args[i]);
+function loadTheme() {
+  $('theme').value = theme();
+  $('theme').onchange = (e) => { localStorage.setItem('theme', e.target.value); paint(); Desktop.theme(); };
+  addEventListener('storage', (e) => { if (e.key === 'theme') { paint(); $('theme').value = theme(); } }); // another tab
+}
 async function loadLang() {
   $('lang').value = lang;
   $('lang').onchange = (e) => { localStorage.setItem('lang', e.target.value); S.stay = true; location.reload(); };
@@ -807,15 +812,26 @@ async function sendFiles(input) {
     $('lang').disabled = false;
   }
 }
+// chooseImport is what the two buttons do in the desktop app, which knows the paths.
+async function chooseImport(e) {
+  busy(true);
+  $('cancel').hidden = true; // nothing to cancel while the dialog is open
+  try {
+    wasRunning = await Desktop.choose(e.currentTarget.id === 'pickfolder');
+  } finally {
+    await poll();
+  }
+  await loadRuns();
+}
 for (const [button, input] of [['pickfiles', 'files'], ['pickfolder', 'folder']]) {
-  $(button).onclick = () => $(input).click();
+  $(button).onclick = Desktop.on ? guard(chooseImport) : () => $(input).click();
   $(input).onchange = () => guard(sendFiles)($(input));
 }
 $('cancel').onclick = guard(async () => { if (sending) { sending.abort(); return; } $('cancel').disabled = true; try { await post('/api/ingest/cancel'); } finally { $('cancel').disabled = false; } });
 
 $('clear').onclick = guard(async () => {
   await loadMeta(); // the number in the question must be right
-  if (!confirm(t('Delete all data? Hands in the database: {0}. This cannot be undone. To see them again you have to import the files again.', num(S.meta.hands)))) return;
+  if (!await Desktop.ask(t('Delete all data? Hands in the database: {0}. This cannot be undone. To see them again you have to import the files again.', num(S.meta.hands)))) return;
   busy(true);
   $('cancel').hidden = true;
   try {
@@ -971,6 +987,7 @@ function draft() {
   };
 }
 async function start() {
+  loadTheme();
   try {
     await loadLang();
     const begin = draft();

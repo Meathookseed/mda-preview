@@ -59,8 +59,10 @@ const Export = (() => {
     say(t('Copied'));
   }
 
-  // save asks for a file and gives it to the browser. It returns the name.
+  // save asks for a file and gives it to the browser. It returns the name, or '' if
+  // the user cancelled the dialog of the desktop app.
   async function save(q, signal) {
+    if (Desktop.on) return Desktop.save(q, signal);
     const r = await fetch('/api/export?' + q, { signal });
     if (changedMode(r)) return new Promise(() => {});
     if (!r.ok) throw new Error((await r.json()).error || r.statusText);
@@ -76,7 +78,8 @@ const Export = (() => {
   async function download() {
     $('download').disabled = true;
     try {
-      say(t('Saved: {0}', await save(new URLSearchParams({ id: S.spots.spots[S.sel].hand_id, mode: originals() ? mode : 'anonymized', ...(S.stream.visible && { keep: 1 }) }))));
+      const name = await save(new URLSearchParams({ id: S.spots.spots[S.sel].hand_id, mode: originals() ? mode : 'anonymized', ...(S.stream.visible && { keep: 1 }) }));
+      say(name && t('Saved: {0}', name));
     } finally { $('download').disabled = false; }
   }
 
@@ -130,6 +133,7 @@ const Export = (() => {
     $('exportgo').textContent = t('Preparing…');
     try {
       const name = await save(q, mine.signal);
+      if (!name) return;
       $('exportbox').close();
       $('exportdone').textContent = t('Saved: {0}', name);
       setTimeout(() => { $('exportdone').textContent = ''; }, 6000);

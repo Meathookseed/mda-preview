@@ -6,3 +6,9 @@ const texts = lang === 'en' ? null : fetch(lang + '.json').then((r) => { if (!r.
 if (texts) document.documentElement.classList.add('untranslated');
 document.documentElement.classList.add('early'); // until app.js has drawn the first frame
 document.documentElement.lang = lang;
+// The colours (ADR-52): '' follows the system, also when that changes.
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+const theme = () => ['light', 'dark'].find((x) => x === localStorage.getItem('theme')) || '';
+const paint = () => { document.documentElement.dataset.theme = theme() || (systemDark.matches ? 'dark' : 'light'); };
+paint();
+systemDark.addEventListener('change', paint);
