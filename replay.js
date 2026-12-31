@@ -86,7 +86,10 @@ function drawStreets() {
     const head = el('button', { class: 'st', disabled: !own.length, ...(dealt && { 'data-i': first, title: said(S.hand.steps[first]), 'aria-label': said(S.hand.steps[first]) }), onclick: () => go(first) },
       el('span', {}, t(name)), dealt && el('span', { class: 'cg' }, fresh(first).map((c) => card(c))));
     const rest = dealt ? own.slice(1) : own;
-    return el('section', { class: 'street' + (own.length ? '' : ' none') }, head, own.length ? el('ol', {}, rest.map(row)) : el('p', {}, '–'));
+    // Cards came, but nobody could or did act: say so, an empty column looks broken.
+    const idle = dealt && rest.every((i) => S.hand.steps[i].kind === 'deal'), at = S.hand.steps[first];
+    return el('section', { class: 'street' + (own.length ? '' : ' none') }, head, own.length ? rest.length > 0 && el('ol', {}, rest.map(row)) : el('p', {}, '–'),
+      idle && el('p', {}, at.all_in.some((x, i) => x && !at.folded[i]) ? t('No action (all-in)') : t('No action')));
   }));
   $('strip').replaceChildren(...Object.entries(placeNames).map(([street, name]) => {
     const first = shown.find((i) => S.hand.steps[i].street === street);
@@ -146,8 +149,9 @@ function drawFelt() {
   const order = h.seats.map((_, i) => i).sort((a, b) => h.seats[a].num - h.seats[b].num), hero = Math.max(0, order.indexOf(Math.max(0, key.seat)));
   const seats = order.map((i, k) => {
     const s = h.seats[i], a = Math.PI / 2 + 2 * Math.PI * (k - hero) / order.length, x = Math.cos(a), y = Math.sin(a), out = st.folded[i] || !s.dealt, bet = !paid && st.bets[i];
-    const side = (y > 0.01 ? ' near' : ' far') + (x < -0.01 ? ' left' : ' right');
-    const hole = !s.dealt ? null : s.hole.length ? el('span', { class: 'hole' + (s.hole_source === 'summary' ? ' found' : ''), title: s.hole_source === 'summary' ? t('from SUMMARY') : null }, cards(s.hole)) : !out && backs();
+    const side = (y > 0.01 ? ' near' : ' far') + (x < -0.01 ? ' left' : x > 0.01 ? ' right' : ' right centre') + (Math.abs(y) < 0.01 ? ' side' : '');
+    const folds = st.kind === 'fold' && st.seat === i; // the cards leave the table with the step after this one
+    const hole = !s.dealt ? null : s.hole.length ? el('span', { class: 'hole' + (s.hole_source === 'summary' ? ' found' : ''), title: s.hole_source === 'summary' ? t('from SUMMARY') : null }, cards(s.hole)) : (!out || folds) && backs();
     return el('div', { class: 'seat' + side + (st.seat === i ? ' act' : '') + (i === key.seat ? ' key' : '') + (out ? ' out' : ''), vars: { left: 50 + 50 * x + '%', top: 50 + 50 * y + '%' } },
       hole, el('div', { class: 'id' }, el('span', { class: 'nm', title: s.name }, s.name), el('span', { class: 'stk' }, s.dealt ? [tag(i), ' ', amount(st.stacks[i], st.stacks[i] < 100 * h.bb ? 2 : 1)] : t('sitting out'))),
       last[i] && el('span', { class: 'did ' + last[i][1] }, last[i][0]),

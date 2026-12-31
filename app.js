@@ -31,7 +31,7 @@ function lookup(s) {
 const t = (s, ...args) => lookup(s).replace(/\{(\d)\}/g, (_, i) => args[i]);
 async function loadLang() {
   $('lang').value = lang;
-  $('lang').onchange = (e) => { localStorage.setItem('lang', e.target.value); location.reload(); };
+  $('lang').onchange = (e) => { localStorage.setItem('lang', e.target.value); S.stay = true; location.reload(); };
   if (lang === 'en') return;
   try {
     words = await texts;
@@ -638,7 +638,7 @@ const spotRow = (s, i) => el('button', { onclick: () => guard(select)(i) },
   el('span', {}, t(s.action) + (s.size_pct != null ? ` ${Math.round(s.size_pct)}%` : '') + (s.action !== 'bet' && s.size_pct == null && s.facing_pct != null ? ' ' + t('vs {0}%', Math.round(s.facing_pct)) : '')),
   el('span', { class: 'sub' }, s.hole_source === 'summary' ? el('span', { class: 'hole found', title: t('from SUMMARY') }, cards(s.hole)) : s.hole ? cards(s.hole) : backs(), ' ', s.dealt === 2 && el('span', { class: 'badge' }, t('heads-up')), s.hole_source === 'summary' && el('span', { class: 'badge src', title: t('from SUMMARY') }, 'SUMMARY')),
   el('span', { class: 'sub' }, `${money(s.sb, s.currency)}/${money(s.bb, s.currency)}, ${when(s.played_at)}`),
-  el('span', { class: 'sub last' }, s.strength ? t('Final hand: {0}', t(s.strength)) : s.hole ? '\u00a0' : t('cards unknown')));
+  s.strength && el('span', { class: 'sub last' }, t('Final hand: {0}', t(s.strength))));
 async function page(offset, pick) {
   const job = Loading.begin('spots', $('spots'));
   Loading.begin('hand', $('replay')).end(); // a hand of the list before is not wanted any more
@@ -904,7 +904,7 @@ function keepState() {
   sessionStorage.setItem('state', JSON.stringify({
     form: stateForm, stream: S.stream.rev, base, tab, filters, compare, sides, scroll: scrollY, raw: $('rawbox').open, path: $('path').value,
     errors: errorFilters.map((id) => $(id).value),
-    hand: S.spots && { list: S.list, query: S.query.toString(), offset: S.spots.offset, sel: S.sel, step: S.step },
+    hand: S.spots && { list: S.list, query: S.query.toString(), offset: S.spots.offset, sel: S.sel, step: S.hand && (S.stay || S.switching) ? S.step : null },
   }));
 }
 function takeState() {
@@ -924,7 +924,7 @@ async function reopen(h) {
   S.query = new URLSearchParams(h.query);
   drawListHead();
   await page(h.offset, h.sel);
-  go(h.step);
+  go(h.step); // only after a switch of the language or of stream mode; else the hand opens at its key action
 }
 
 /* ---------- the first screen ---------- */

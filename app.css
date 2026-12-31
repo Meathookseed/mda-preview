@@ -1,14 +1,14 @@
 :root {
   --bg: #f6f7f6; --panel: #fff; --ink: #1c2320; --soft: #5b6862; --line: #d9dfdb;
   --accent: #1d5c46; --accent-ink: #fff; --tint: 29, 92, 70; --mark: #fff1c9; --mark-line: #c98a00; --second-ink: #8a5e00; --bad: #a3271b;
-  --felt: #2a6a52; --felt-lit: #35795f; --felt-deep: #1f5441; --rail: #26352f; --chips: #17382c; --rail-lit: #4a5f56; --out: #e4e9e6; --felt-ink: #fff; --card: #fff; --card-ink: #15191a;
+  --felt: #2a6a52; --felt-lit: #35795f; --felt-deep: #1f5441; --rail: #2f463c; --did: #26352f; --back: #6f8a7e; --back-lit: #93aa9f; --back-edge: #fff; --chips: #17382c; --rail-lit: #4a5f56; --out: #e4e9e6; --felt-ink: #fff; --card: #fff; --card-ink: #15191a;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
     --bg: #141917; --panel: #1c2320; --ink: #e6ebe8; --soft: #9aa8a1; --line: #323c37;
     --accent: #62b897; --accent-ink: #0d1512; --tint: 98, 184, 151; --mark: #41361a; --mark-line: #e0a92e; --second-ink: #e0a92e; --bad: #f08a7d;
-    --felt: #1f4a3a; --felt-lit: #27594a; --felt-deep: #16382c; --rail: #0b110e; --chips: #0d241b; --rail-lit: #3a4a43; --out: #29322e; --card: #f2f2ee;
+    --felt: #1f4a3a; --felt-lit: #2a604f; --felt-deep: #1a4235; --rail: #4d685c; --did: #0b110e; --back: #55786a; --back-lit: #7d9e90; --back-edge: #cfdad4; --chips: #0d241b; --rail-lit: #3a4a43; --out: #29322e; --card: #f2f2ee;
   }
 }
 * { box-sizing: border-box; }
@@ -125,8 +125,8 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
 /* ---------- Hand review (RPT-11) ---------- */
 #review { display: grid; grid-template-columns: clamp(330px, 27vw, 480px) minmax(0, 1fr); gap: 24px; }
 #spots { container: spots / inline-size; max-height: calc(100vh - 220px); overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
-/* every row has three lines, so the list keeps its rhythm */
-#spots button { display: grid; grid-template: 20px 24px 18px / minmax(0, 1fr) auto; align-items: center; gap: 0 10px; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 7px 12px 7px 14px; }
+/* every row is as high as one with a third line, so the list keeps its rhythm */
+#spots button { display: grid; grid-template: 20px 24px / minmax(0, 1fr) auto; grid-auto-rows: 18px; align-content: center; min-height: 77px; align-items: center; gap: 0 10px; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 7px 12px 7px 14px; }
 #spots button:hover { background: rgba(var(--tint), .06); }
 #spots button.on { background: rgba(var(--tint), .17); box-shadow: inset 4px 0 var(--accent); }
 #spots button.on > :first-child { font-weight: 600; }
@@ -143,17 +143,18 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
 .pc.d { color: #1557b8; }
 .pc.c { color: #1b7a34; }
 .backs { display: inline-flex; gap: 2px; vertical-align: middle; }
-.backs i { width: 16px; height: 20px; border-radius: 3px; border: 1px solid var(--line); background: repeating-linear-gradient(45deg, rgba(var(--tint), .32) 0 2px, rgba(var(--tint), .14) 2px 4px), var(--panel); }
+/* solid colours of their own: they must show on a selected row and on a pale seat too */
+.backs i { width: 16px; height: 20px; border-radius: 3px; border: 1.5px solid var(--back-edge); background: repeating-linear-gradient(45deg, var(--back) 0 2px, var(--back-lit) 2px 4px); box-shadow: 0 0 0 1px rgba(0, 0, 0, .28); }
 :where(#handhead) .title { margin: 24px 0 4px; }
 #handhead .title { display: flex; align-items: center; gap: 12px; }
 #handhead h2 { white-space: nowrap; margin: 0; }
 #handhead .badge { min-width: 0; overflow: hidden; text-overflow: ellipsis; cursor: help; }
-/* the table: an ellipse with a rail; every seat sits on the rail */
+/* the table: felt and rail are one box, so no gap can open between them; every
+   seat sits on its edge */
 #felt { --seat: 164px; container-type: size; height: 400px; margin: 8px 0; }
-.oval { position: absolute; inset: 0; margin: auto; width: min(100cqw - var(--seat) - 4px, (100cqh - 88px) * 2.15, 860px); aspect-ratio: 2.15; }
+.oval { position: absolute; inset: 0; margin: auto; width: min(100cqw - var(--seat) - 4px, (100cqh - 80px) * 2.15, 860px); aspect-ratio: 2.15; }
 #felt { position: relative; }
-.oval::before { content: ''; position: absolute; inset: 0; border: 10px solid var(--rail); border-radius: 50%; background: radial-gradient(ellipse at 50% 42%, var(--felt-lit), var(--felt) 55%, var(--felt-deep)) padding-box; box-shadow: 0 0 0 1px var(--rail-lit), 0 10px 24px rgba(0, 0, 0, .2); }
-.oval::after { content: ''; position: absolute; inset: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16), inset 0 5px 20px rgba(0, 0, 0, .34); pointer-events: none; }
+.oval::before { content: ''; position: absolute; inset: 0; border: 7px solid var(--rail); border-radius: 50%; background: radial-gradient(ellipse at 50% 45%, var(--felt-lit), var(--felt) 60%, var(--felt-deep)) padding-box; box-shadow: inset 0 2px 12px rgba(0, 0, 0, .28), 0 8px 20px rgba(0, 0, 0, .2); }
 .seat { position: absolute; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 7px; width: var(--seat); height: 50px; padding: 4px 7px; transform: translate(-50%, -50%); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 2px 7px rgba(0, 0, 0, .22); font-size: 13px; line-height: 1.3; }
 .seat .id { min-width: 0; flex: 1; }
 .seat .nm { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -170,21 +171,24 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
 .seat.out { background: var(--out); box-shadow: none; color: var(--soft); text-align: center; }
 .seat.out .nm { font-weight: 400; }
 .seat.out .who { color: inherit; }
-.seat.out .hole { opacity: .5; }
-.seat.out:has(.hole) { text-align: left; }
+.seat.out :is(.hole, .backs) { opacity: .5; }
+.seat.out:has(.hole, .backs) { text-align: left; }
 .seat.out.act { box-shadow: 0 0 0 2px var(--soft); border-color: var(--soft); }
 /* what this player did last on this street, on the edge away from the pot */
-.did { position: absolute; left: 50%; top: 0; transform: translate(-50%, -72%); padding: 1px 7px; border-radius: 99px; background: var(--rail); color: #fff; font-size: 10px; font-weight: 700; line-height: 1.5; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; box-shadow: 0 0 0 1px var(--rail-lit); }
+.did { position: absolute; left: 50%; top: 0; transform: translate(-50%, -72%); padding: 1px 7px; border-radius: 99px; background: var(--did); color: #fff; font-size: 11px; font-weight: 700; line-height: 1.5; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; box-shadow: 0 0 0 1px var(--rail-lit); }
 .seat.near .did { top: 100%; transform: translate(-50%, -28%); }
 .did:is(.bet, .raise, .allin) { position: absolute; background: #ffd24a; color: #15191a; box-shadow: 0 0 0 1px #15191a55; }
 .did:is(.call, .wins) { background: var(--accent); color: var(--accent-ink); }
-.did:is(.fold, .post) { background: var(--panel); color: var(--soft); box-shadow: 0 0 0 1px var(--line); }
+.did:is(.fold, .post) { background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--soft); }
 /* chips and the dealer button, on the felt in front of the player */
 .front { position: absolute; left: 0; right: 0; top: calc(100% + 5px); display: grid; grid-template-columns: 22px minmax(0, 1fr) 22px; align-items: center; justify-items: center; }
 .seat.near .front { top: auto; bottom: calc(100% + 5px); }
 .front .bet { grid-area: 1 / 2; }
 .front .dealer { grid-area: 1 / 3; }
 .seat.right .front .dealer { grid-column: 1; }
+/* at the sides the chips move in, off the rail */
+.seat.left .front .bet { justify-self: end; }
+.seat.right:not(.centre) .front .bet { justify-self: start; }
 .front .bet { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 4px; border-radius: 99px; background: var(--chips); color: var(--felt-ink); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .front .bet i, .pot i { flex: none; width: 13px; height: 13px; border-radius: 50%; border: 2.5px dashed #fff; background: #c98a00; background-clip: padding-box; box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
 .dealer { width: 22px; height: 22px; line-height: 19px; text-align: center; border-radius: 50%; background: #ffd24a; color: #15191a; border: 1.5px solid #15191a; font-size: 12px; font-weight: 700; }
@@ -219,7 +223,7 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
 .street { min-width: 0; border-top: 1px solid var(--line); }
 .street:first-child { border-top: 0; }
 .street ol { list-style: none; margin: 0; padding: 2px 0; }
-.street p { margin: 0; padding: 4px 12px; color: var(--soft); }
+.street p { margin: 0; padding: 4px 11px; color: var(--soft); font-size: 12.5px; }
 .st { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; height: 30px; padding: 0 9px 0 12px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: var(--panel); font-size: 12px; font-weight: 700; text-align: left; }
 .st:disabled { opacity: 1; color: var(--soft); font-weight: 400; }
 .st.on { background: linear-gradient(rgba(var(--tint), .17), rgba(var(--tint), .17)), var(--panel); box-shadow: inset 3px 0 var(--accent); }
@@ -259,13 +263,13 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
   #felt { --seat: 104px; height: 530px; }
   .oval { width: min(100cqw - var(--seat) + 8px, 330px); height: calc(100cqh - 104px); aspect-ratio: auto; }
   .seat { flex-direction: column; gap: 1px; height: 66px; padding: 4px; font-size: 12px; text-align: center; }
-  .seat.out:not(:has(.hole)) { height: 46px; }
+  .seat.out:not(:has(.hole, .backs)) { height: 46px; }
   .seat .id { flex: none; width: 100%; }
   .seat .stk { font-size: 11px; }
   .seat .pc { flex-direction: row; width: 32px; height: 23px; gap: 1px; font-size: 14px; }
   .seat .pc i { font-size: 13px; }
   .seat .backs i { width: 17px; height: 22px; }
-  .seat.out:has(.hole) { text-align: center; }
+  .seat.out:has(.hole, .backs) { text-align: center; }
   .board { gap: 3px; }
   .board :is(.pc, .slot) { width: 27px; height: 37px; }
   .board .pc { font-size: 17px; }
@@ -276,6 +280,7 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
   .mid.two .board :is(.pc, .slot) { width: 24px; height: 28px; font-size: 13px; }
   .front { display: flex; justify-content: center; gap: 4px; }
   .seat.right .front { flex-direction: row-reverse; }
+  .seat.side .front { justify-content: flex-end; } /* level with the board: in from the rail */
   .front .bet { font-size: 11.5px; padding-right: 6px; gap: 4px; }
   .front .bet i { width: 11px; height: 11px; }
   .dealer { width: 20px; height: 20px; line-height: 17px; }
@@ -287,16 +292,17 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
   #unit button { min-width: 32px; padding: 5px 7px; }
   #controls .keys { display: none; } /* no keyboard */
 }
-/* The replay fills the window; table and streets always have the same share of it,
-   so nothing moves from hand to hand. */
+/* The replay fills the window. The streets have the same height in every hand, room
+   for ten lines, so nothing moves from hand to hand; the table gets the rest. */
 @media (min-width: 961px) {
   #spots { flex: 1; max-height: none; }
-  #felt { flex: 1.2 1 0; height: auto; min-height: 290px; }
-  #log { flex: 1 1 0; min-height: 150px; overflow-y: auto; }
+  #felt { flex: 99 1 0; height: auto; min-height: 290px; max-height: 620px; }
+  #log { flex: 1 1 252px; min-height: 150px; overflow-y: auto; }
 }
 @media (min-width: 961px) and (max-width: 1180px) { #controls .keys { display: none; } } /* the buttons name their keys too */
 @media (min-width: 961px) and (max-height: 760px) {
-  #felt { --seat: 156px; margin: 4px 0; }
+  #felt { --seat: 156px; margin: 3px 0; min-height: 284px; }
+  #log { flex-basis: 205px; }
   .seat { height: 46px; }
   .seat .pc { height: 34px; width: 24px; }
   .board :is(.pc, .slot) { width: 32px; height: 42px; }
@@ -311,7 +317,7 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
 }
 @media (min-width: 1700px) {
   #felt { --seat: 184px; }
-  .oval { width: min(100cqw - var(--seat) - 4px, (100cqh - 90px) * 2.15, 1000px); }
+  .oval { width: min(100cqw - var(--seat) - 4px, (100cqh - 86px) * 2.15, 1000px); }
   .seat { height: 56px; font-size: 14px; }
   .seat .stk { font-size: 13px; }
   .board :is(.pc, .slot) { width: 44px; height: 58px; }
