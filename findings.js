@@ -6,6 +6,7 @@ const Findings = (() => {
   // From this many percentage points a certain difference is filled with colour.
   const STRONG_DELTA_PP = 5.0;
   const MIN_FINDING_PP = 3.0; // a smaller difference is no finding, however certain
+  const MIN_REST = 100; // spots that the rows a row is tested against need together (BR-22)
   const SHOWN = 3; // findings at most
   const REPEAT = 2; // findings about the same action or bet size at most
 
@@ -22,6 +23,8 @@ const Findings = (() => {
   // minus break-even needs it: it changes with the sizes faced too, so a test of
   // the fold rates alone answers another question (BR-14).
   const apart = (x, y, m1, m2) => Math.abs(y - x) > Math.hypot(m1, m2);
+  // beyond tests one such number against zero: 1 above, -1 below, 0 not certain.
+  const beyond = (x, margin) => (margin && Math.abs(x) > margin ? Math.sign(x) : 0);
   // limit is the z that n comparisons together pass by chance in 5% of all cases
   // (Bonferroni; the inverse normal is formula 26.2.23 of Abramowitz and Stegun).
   // Whoever picks the largest of many differences needs it (ADR-36).
@@ -61,16 +64,16 @@ const Findings = (() => {
   // gaps lists the cells that differ for certain within pairs of rows, the largest
   // first: [place of the pair, row, row]. The more cells are looked at, the more
   // certain each one has to be. part: the second row is a part of the first and is
-  // tested against the rest of it. The same people play both, which rest_deff
-  // allows for. A column that repeats others, like the sum of all bluffs, counts
+  // tested against the rest of it, which needs enough spots too. The same people
+  // play both, which rest_deff allows for. A column that repeats others, like the sum of all bluffs, counts
   // only for the headline.
-  function gaps(cols, pairs, part, repeats) {
+  function gaps(cols, pairs, part, repeats, min = MIN_REST) {
     const seen = [];
     for (const [row, x, y] of pairs) cols.forEach((c, col) => {
       const a = x.cells[col], b = y.cells[col];
       if (c.derived && !repeats || !a.total || !b.total || a.low || b.low) return;
       const rest = part ? { hits: a.hits - b.hits, total: a.total - b.total, deff: b.rest_deff } : a;
-      if (rest.total > 0) seen.push({ row, col, d: gap(a.pct, b.pct), rest, b: part ? { ...b, deff: b.rest_deff } : b });
+      if (!part || rest.total >= min) seen.push({ row, col, d: gap(a.pct, b.pct), rest, b: part ? { ...b, deff: b.rest_deff } : b });
     });
     const z = limit(seen.length);
     return seen.filter((g) => g.d && certain(g.rest, g.b, z)).map(({ row, col, d }) => ({ row, col, d })).sort((x, y) => Math.abs(y.d) - Math.abs(x.d) || x.row - y.row || x.col - y.col);
@@ -81,9 +84,9 @@ const Findings = (() => {
   // outside lists the differences outside the headline. With two groups that is
   // a certain difference between them. With one it is a row that differs for
   // certain from the other rows of its total.
-  function outside(left, right) {
+  function outside(left, right, min) {
     const top = heads(left), at = left.data.map((r, i) => [i, r]);
-    if (!right) return gaps(left.cols, at.map(([i, r]) => [i, top.find((h) => h.of.includes(r.key)), r]).filter(([, h]) => h), true);
+    if (!right) return gaps(left.cols, at.map(([i, r]) => [i, top.find((h) => h.of.includes(r.key)), r]).filter(([, h]) => h), true, false, min);
     const rest = at.filter(([, r]) => !top.some((h) => h.key === r.key));
     return gaps(left.cols, (rest.length ? rest : at).map(([i, r]) => [i, r, right.data[i]]), false);
   }
@@ -91,8 +94,8 @@ const Findings = (() => {
   // better than a third for the sake of it. A row gives one finding, because less
   // checking and more betting on one card is one finding. Another action or bet
   // size comes first; the same one may come once more, on another row.
-  function findings(left, right) {
-    const list = outside(left, right).filter((g) => Math.abs(g.d) >= MIN_FINDING_PP), out = [];
+  function findings(left, right, min) {
+    const list = outside(left, right, min).filter((g) => Math.abs(g.d) >= MIN_FINDING_PP), out = [];
     for (const most of [1, REPEAT]) {
       for (const g of list) if (out.length < SHOWN && out.every((o) => o.row !== g.row) && out.filter((o) => o.col === g.col).length < most) out.push(g);
     }
@@ -115,6 +118,6 @@ const Findings = (() => {
     const rest = parts.filter((p) => !p.startsWith('sub=')).join('&');
     return [path + (rest && '?' + rest), tb.id];
   }
-  return { STRONG_DELTA_PP, MIN_FINDING_PP, sideBySide, chance, differ, certain, apart, limit, gap, tier, heads, headline, outside, findings, withSub, takeSub };
+  return { STRONG_DELTA_PP, MIN_FINDING_PP, sideBySide, chance, differ, certain, apart, beyond, limit, gap, tier, heads, headline, outside, findings, withSub, takeSub };
 })();
 if (typeof module !== 'undefined') module.exports = Findings;

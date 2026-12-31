@@ -439,7 +439,7 @@ function delta(a, b, x, sure = certain(a, b)) {
 }
 
 // drawStats is the Overview (BR-20): one group, or two with their difference.
-const statGroups = () => [[t('Result'), ['hands', 'players', 'bb100', 'rake', 'pot']], [t('Preflop'), ['vpip', 'pfr', 'gap', 'three_bet', 'fold_3bet']], [t('Postflop'), ['wtsd', 'wsd', 'wwsf', 'af']]];
+const statGroups = () => [[t('Result'), ['hands', 'players', 'bb100', 'rake', 'rake_equal', 'pot']], [t('Preflop'), ['vpip', 'pfr', 'gap', 'three_bet', 'fold_3bet']], [t('Postflop'), ['wtsd', 'wsd', 'wwsf', 'af']]];
 // short writes large counts as 1.40M or 566.8k; the exact ones are in the hint.
 const short = (n) => (n >= 1e6 ? t('{0}M', (n / 1e6).toFixed(2)) : n >= 1e5 ? t('{0}k', (n / 1e3).toFixed(0)) : num(n));
 function drawStats(a, b, names) {
@@ -485,17 +485,13 @@ function drawStats(a, b, names) {
     const rows = S.meta.reports[0].filters[0].options.map((o) => [a, b].map((x) => x && (x.seats || []).find((s) => s.key === o.value))).filter(([x, y]) => x || y);
     if (rows.length < 2) return null;
     const keys = (rows[0][0] || rows[0][1]).stats.map((s) => s.key), wide = (k) => (names ? (k === 'hands' ? 2 : 3) : 1);
-    // Who acts first can only re-raise after a limp. That is no 3-bet to anybody who
-    // reads this table, so the cell stays empty (BR-20).
-    const opener = { 2: 'BTN_SB', 3: 'BTN', 4: 'CO', 5: 'HJ' }[S.base.dealt] || 'UTG'; // BR-15
-    const limped = (row, k) => row.key === opener && k === 'three_bet';
-    const blank = (n) => Array.from({ length: n }, () => el('td', { title: t('{0} acts first: a re-raise here follows a limp, so it is no 3-bet of an open.', t(rows.map(([x, y]) => x || y).find((r) => r.key === opener).label)) }, '–'));
-    const one = (s, first) => el('td', { class: (first ? 'first' : '') + (s && s.low ? ' low' : ''), title: s && hint(s) }, !s ? '–' : s.kind === 'count' && names ? short(s.value) : value(s));
+    // Who acts first can only re-raise after a limp, which is no 3-bet (BR-20).
+    const why = (s) => (s && s.key === 'three_bet' && !s.total ? t('Who acts first has no 3-bet: a re-raise there follows a limp.') : s && hint(s));
+    const one = (s, first) => el('td', { class: (first ? 'first' : '') + (s && s.low ? ' low' : ''), title: why(s) }, !s ? '–' : s.kind === 'count' && names ? short(s.value) : value(s));
     return el('article', { class: names ? 'seats two' : 'seats' }, el('h2', {}, t('By position')), el('div', { class: 'scroll' }, el('table', { class: 'cmp' }, el('thead', {},
       el('tr', {}, el('th', { rowspan: names ? 2 : 1 }), keys.map((k) => el('th', { colspan: wide(k), class: names ? 'first' : '' }, split(find(left, k))[0]))),
       names && el('tr', {}, keys.map((k) => { const [x, y] = heads(); x.classList.add('first'); return [x, y, k !== 'hands' && el('th', {}, 'Δ')]; }).flat())),
     el('tbody', {}, rows.map(([x, y]) => el('tr', {}, el('th', { scope: 'row' }, t((x || y).label)), keys.map((k) => {
-      if (limped(x || y, k)) return blank(names ? 3 : 1);
       const [p, q] = [x, y].map((r) => r && find(r.stats, k));
       return names ? [one(p, true), one(q), k !== 'hands' && el('td', {}, p && q && gap(p, q))] : one(p);
     }).flat()))))));
@@ -507,7 +503,7 @@ function drawCompare(ta, tb, names) {
   const fold = ta.cols.findIndex((c) => c.key === 'fold');
   const cell = (c, row, col, side) => el('td', { class: 'cell' + (side ? '' : ' first') + (c.low ? ' low' : '') },
     el('button', { disabled: !c.hits, vars: { '--w': c.low ? 0 : (c.pct / 100 * 0.4).toFixed(3) }, title: t('{0} of {1}', num(c.hits), num(c.total)), 'aria-label': t('{0}, {1}: {2}%, {3} of {4}', names[side] + ', ' + t(row.label), t(col.label), c.pct.toFixed(1), c.hits, c.total),
-      onclick: () => openCell(ta, row, col, side) }, c.total ? c.pct.toFixed(1) : '–'));
+      onclick: () => openCell(ta, row, col, side) }, c.total ? c.pct.toFixed(1) : '–', c.total !== row.total && el('small', {}, '/ ' + num(c.total))));
   const diff = (x, y) => +y.toFixed(1) - +x.toFixed(1);
   const both = () => [el('th', { class: 'name first', title: names[0] }, names[0]), el('th', { class: 'name', title: names[1] }, names[1])];
   const sign = () => el('th', { title: minus(names) }, 'Δ');
@@ -526,15 +522,17 @@ function drawCompare(ta, tb, names) {
 }
 function drawTable(tb, side = 0) {
   const open = (row, col) => openCell(tb, row, col, side);
-  const head = el('tr', {}, el('th', {}, ''), el('th', {}, t('Spots')), el('th', { title: t('Spots per 1,000 matching hands') }, t('Per 1k hands')),
+  const head = el('tr', {}, el('th', {}, ''), el('th', {}, t('Spots')), el('th', { class: 'long', title: t('Spots per 1,000 matching hands, whoever played them') }, t('Per 1,000 hands of all players')),
     tb.cols.map((c) => el('th', { class: c.derived ? 'derived' : '' }, t(c.label))),
-    tb.break_even && el('th', { title: t('b / (pot + b), averaged over the exact sizes faced') }, t('Break-even fold')),
-    tb.break_even && el('th', { title: t('Fold minus break-even, in percentage points. Above zero, a pure bluff profits.') }, t('Fold − BE')));
+    tb.break_even && el('th', { title: t('b / (pot − rake + b), averaged over the exact sizes faced') }, t('Break-even fold')),
+    tb.break_even && el('th', { title: t('Fold minus break-even, in percentage points. ± is the 95% margin of error. Above zero by more than that, a pure bluff profits.') }, t('Fold − BE')));
   const edge = (r) => {
     const f = r.cells[tb.cols.findIndex((c) => c.key === 'fold')];
     if (r.break_even == null || !f?.total) return '–';
     const x = f.pct - r.break_even;
-    return (x > 0 ? '+' : '') + x.toFixed(1);
+    const sure = Findings.beyond(x, r.edge_margin) && !r.low;
+    return [el('b', { class: sure ? 'sure' : '' }, signed(x)), r.edge_margin > 0 && el('small', {}, '± ' + r.edge_margin.toFixed(1)),
+      r.key === 'all' && el('small', { class: 'mixed', title: t('All sizes are mixed here and every spot counts the same, so near zero the profit in money can have the other sign. Check the sizes one by one.') }, t('mixed sizes'))]; // BR-14
   };
   const rows = tb.data.map((r) => el('tr', { class: (r.low ? 'low ' : '') + (r.key === 'all' ? 'total' : '') },
     el('th', { scope: 'row' }, t(r.label)),

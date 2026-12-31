@@ -84,7 +84,7 @@ const Summary = (() => {
       [a, b] = [side ? b : a, null];
     }
     const [, , two, one] = about[now] || [], extra = [b && ['types', 'field'].includes(S.compare) ? two : one];
-    if (a.break_even) extra.push(t('Fold − BE is how much more often they fold than a pure bluff needs to break even. Above zero, that bluff profits.'));
+    if (a.break_even) extra.push(t('Fold − BE is how much more often they fold than a pure bluff needs to break even after rake. ± is the 95% margin of error: only beyond it does that bluff surely profit or lose. Every spot counts the same whatever the pot, so in rows of very different sizes the profit in money can have the other sign.'));
     if (a.id === 'evidence') extra.push(t('This says how complete the data is, not how somebody plays.'));
     const mucked = a.cols.findIndex((c) => c.key === 'summary');
     if (mucked >= 0 && [a, b].every((tb) => !tb || !tb.data[0].cells[mucked].hits)) extra.push(t('No mucked cards were recovered: the SUMMARY sections of these hands do not print them.'));
@@ -145,7 +145,7 @@ const Summary = (() => {
   }
   function chart(a, b, who) {
     const sides = [a, b].filter(Boolean).map(heads), top = Math.max(1, ...sides.flat().flatMap((r) => r.cells.map((c) => c.pct)));
-    const even = (r) => t('fold {0}, break-even {1}, Fold − BE {2}', pct(r.cells[0]), r.break_even.toFixed(1) + '%', signed(Findings.gap(r.break_even, r.cells[0].pct)));
+    const even = (r) => t('fold {0}, break-even {1}, Fold − BE {2}', pct(r.cells[0]), r.break_even.toFixed(1) + '%', signed(Findings.gap(r.break_even, r.cells[0].pct)) + (r.edge_margin ? ` ± ${r.edge_margin.toFixed(1)}` : ''));
     const bar = (r, s, k) => {
       const x = r.cells[k], count = t('{0} of {1}', num(x.hits), num(x.total));
       return el('div', { class: 'pbar' + (x.low ? ' low' : ''), role: 'img', title: count, 'aria-label': [b && who[s], pct(x), count].filter(Boolean).join(', ') },
@@ -155,15 +155,18 @@ const Summary = (() => {
     // How many spots stand behind the bars, and whether that is few.
     const size = (r) => num(r.total) + (r.low ? ` (${t('few')})` : '');
     const count = (i) => el('p', { class: 'note size' }, t('Spots: {0}', b ? sides.map((rows, s) => `${who[s]} ${size(rows[i])}`).join(', ') : size(sides[0][i])));
+    // A raise was not possible in every spot, so its bar has fewer (BR-12).
+    const own = (c, k, i) => (sides.some((rows) => rows[i].cells[k].total !== rows[i].total) ? t('Spots: {0}', sides.map((rows) => num(rows[i].cells[k].total)).join(' / ')) : '');
     return el('article', { class: 'chart' }, said && el('p', { class: 'takeaway' }, said),
       b && el('p', { class: 'key' }, who.map((n, k) => el('span', { class: k ? 'second' : '' }, n))),
       sides[0].map((h, i) => [(sides[0].length > 1 || !said) && el('h3', {}, t(h.label)), count(i),
-        el('div', { class: 'groups', role: 'list', 'aria-label': t(h.label) }, a.cols.map((c, k) => el('div', { class: c.derived ? 'group sum' : 'group', role: 'listitem' }, el('span', {}, t(c.label)), el('div', {}, sides.map((rows, s) => bar(rows[i], s, k))))))]).flat(),
+        el('div', { class: 'groups', role: 'list', 'aria-label': t(h.label) }, a.cols.map((c, k) => el('div', { class: c.derived ? 'group sum' : 'group', role: 'listitem' }, el('span', {}, t(c.label), own(c, k, i) && el('small', {}, own(c, k, i))), el('div', {}, sides.map((rows, s) => bar(rows[i], s, k))))))]).flat(),
       a.break_even && el('p', { class: 'note' }, sides.map(([r], s) => r.break_even != null && el('span', {}, (b ? who[s] + ': ' : '') + even(r)))),
+      a.break_even && sides[0][0].key === 'all' && el('p', { class: 'note mixed' }, t('All sizes are mixed here and every spot counts the same, so near zero the profit in money can have the other sign. Check the sizes one by one.')), // BR-14
       sides[0][0].sum && el('p', { class: 'note' }, t('The bars add up the rows of the full table.')));
   }
   function cards(a, b, who, alone) {
-    const top = heads(a), list = Findings.findings(a, b);
+    const top = heads(a), list = Findings.findings(a, b, S.meta.min_sample);
     const one = (g) => {
       const row = a.data[g.row], col = a.cols[g.col], x = row.cells[g.col], y = b && b.data[g.row].cells[g.col];
       const open = (c, side, text) => el('button', { class: 'link', disabled: !c.hits, onclick: () => openCell(side ? b : a, side ? b.data[g.row] : row, col, b ? side : alone) }, text + ' →');
@@ -173,7 +176,7 @@ const Summary = (() => {
         el('p', { class: 'note' }, t('Spots: {0}', b ? `${who[0]} ${num(x.total)}, ${who[1]} ${num(y.total)}` : num(x.total))),
         el('div', { class: 'links' }, b ? [open(x, 0, t('View hands: {0}', who[0])), open(y, 1, t('View hands: {0}', who[1]))] : open(x, 0, t('View hands'))));
     };
-    const none = () => (b ? Findings.headline(a, b) ? t('Beyond the largest gap, no single row differs for certain by {0} pp or more.', Findings.MIN_FINDING_PP) : Findings.outside(a, b).length ? t('No statistically significant gap of {0} pp or more.', Findings.MIN_FINDING_PP) : t('No statistically significant gaps at this sample size.')
+    const none = () => (b ? Findings.headline(a, b) ? t('Beyond the largest gap, no single row differs for certain by {0} pp or more.', Findings.MIN_FINDING_PP) : Findings.outside(a, b, S.meta.min_sample).length ? t('No statistically significant gap of {0} pp or more.', Findings.MIN_FINDING_PP) : t('No statistically significant gaps at this sample size.')
       : top.some((h) => h.of.length) ? t('No row with enough spots stands out from the total.') : t('These rows are different situations, so there is no total to measure them against.'));
     return el('article', { class: 'found' }, el('h3', {}, b ? t('Key findings') : t('Rows that stand out')), list.length ? el('ul', {}, list.map(one)) : el('p', { class: 'note' }, none()));
   }
