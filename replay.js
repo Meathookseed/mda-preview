@@ -145,10 +145,11 @@ function drawFelt() {
   const h = S.hand, st = h.steps[S.step], key = h.steps[S.key], last = badges();
   // The key player sits at the bottom, the others follow clockwise. All sit on the
   // rail, evenly spread however many there are.
-  const paid = moves().some((i) => i <= S.step && /^(collect|cashout)$/.test(h.steps[i].kind)); // the winner has the chips
+  const past = (kinds) => moves().some((i) => i <= S.step && kinds.test(h.steps[i].kind));
+  const paid = past(/^(collect|cashout)$/), swept = paid || past(/^(show|muck)$/); // the winner has the chips; the betting is over and they lie in the pot
   const order = h.seats.map((_, i) => i).sort((a, b) => h.seats[a].num - h.seats[b].num), hero = Math.max(0, order.indexOf(Math.max(0, key.seat)));
   const seats = order.map((i, k) => {
-    const s = h.seats[i], a = Math.PI / 2 + 2 * Math.PI * (k - hero) / order.length, x = Math.cos(a), y = Math.sin(a), out = st.folded[i] || !s.dealt, bet = !paid && st.bets[i];
+    const s = h.seats[i], a = Math.PI / 2 + 2 * Math.PI * (k - hero) / order.length, x = Math.cos(a), y = Math.sin(a), out = st.folded[i] || !s.dealt, bet = !swept && st.bets[i];
     const side = (y > 0.01 ? ' near' : ' far') + (x < -0.01 ? ' left' : x > 0.01 ? ' right' : ' right centre') + (Math.abs(y) < 0.01 ? ' side' : '');
     const folds = st.kind === 'fold' && st.seat === i; // the cards leave the table with the step after this one
     const hole = !s.dealt ? null : s.hole.length ? el('span', { class: 'hole' + (s.hole_source === 'summary' ? ' found' : ''), title: s.hole_source === 'summary' ? t('from SUMMARY') : null }, cards(s.hole)) : (!out || folds) && backs();
@@ -159,7 +160,7 @@ function drawFelt() {
   });
   const pots = st.pots.length > 1 && st.pot ? st.pots.map((p, i) => t(i ? 'side {0}' : 'main {0}', amount(p.amount))).join(', ') : '';
   $('felt').replaceChildren(el('div', { class: 'oval' }, seats, el('div', { class: 'mid' + (st.boards.length > 1 ? ' two' : '') },
-    el('p', { class: 'pot', title: pots || (paid ? null : t('With the bets of this street')) }, el('i'), el('span', {}, paid ? t('Final pot {0}', amount(h.total_pot)) : t('Pot {0}', amount(st.pot)))),
+    el('p', { class: 'pot', title: pots || (swept ? null : t('With the bets of this street')) }, el('i'), el('span', {}, paid ? t('Final pot {0}', amount(h.total_pot)) : t('Pot {0}', amount(st.pot)))),
     drawBoard(st), pots && el('p', { class: 'pots' }, pots))));
 }
 function drawStep() {
