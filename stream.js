@@ -33,15 +33,21 @@ const Stream = (() => {
     if (kept.length < query.split('&').length) history.replaceState(null, '', path + (kept.length ? '?' + kept.join('&') : ''));
   }
 
-  // load asks for the state before anything is drawn or restored.
-  async function load() {
-    S.stream = await get('/api/stream');
-    localStorage.setItem('stream', S.stream.rev);
+  // clean drops a nickname and dates that the state does not allow. It has to run
+  // after the frame has given back what it had put aside, and before anything real
+  // is drawn or asked for.
+  function clean() {
     if (S.stream.enabled ? S.player && !known(S.player) : token.test(S.player)) {
       S.player = S.stream.visible;
       if (S.player) localStorage.setItem('player', S.player); else localStorage.removeItem('player');
     }
     scrub();
+  }
+  // load asks for the state before anything but an empty frame is drawn.
+  async function load() {
+    S.stream = await get('/api/stream');
+    localStorage.setItem('stream', S.stream.rev);
+    localStorage.setItem('veiled', S.stream.enabled ? '1' : ''); // which import screen is drawn first next time
     const b = $('stream'), on = S.stream.enabled;
     b.classList.toggle('live', on);
     b.setAttribute('aria-pressed', String(on));
@@ -150,5 +156,5 @@ const Stream = (() => {
     guard(async () => fill(await get('/api/players')))();
     return s;
   }
-  return { load, restart, scrub, label, picker, set };
+  return { load, clean, restart, scrub, label, picker, set };
 })();

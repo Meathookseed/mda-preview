@@ -17,6 +17,7 @@
 <link rel="icon" href="./icon.svg">
 <link rel="stylesheet" href="./app.css">
 <link rel="stylesheet" href="./preview.css">
+<script src="./boot.js"></script>
 </head>
 <body>
 <div id="preview"><span>Read-only preview: anonymized NL10–NL50 hands with made-up nicknames. The desktop app runs 100% locally on your own hands: no cloud, no telemetry, no PostgreSQL.</span></div>
@@ -31,6 +32,8 @@
   <button id="stream" popovertarget="streambox" aria-haspopup="dialog" aria-expanded="false" aria-pressed="false">Stream mode</button>
   <span class="side"><span id="dbinfo"></span><select id="lang" aria-label="Language"><option value="en">English</option><option value="ru">Русский</option></select></span>
 </header>
+<div id="loadbar" aria-hidden="true"></div>
+<p id="loadsaid" class="offscreen" role="status"></p>
 <div id="alert" role="alert" hidden></div>
 <div id="streambox" popover role="dialog" aria-labelledby="streamtitle"></div>
 <main>
@@ -46,7 +49,7 @@
     </div>
     <datalist id="nicks"></datalist>
     <div id="help"><p id="legend"></p><details id="about"><summary>About data &amp; stats</summary><p id="context" class="note"></p><ul id="rules" class="note"></ul></details></div>
-    <div id="tables"></div>
+    <div id="tables" tabindex="-1"></div>
   </section>
   <section id="screen-hands" hidden>
     <div id="nospots" class="empty"><p>Pick a number in a report to list the hands behind it.</p><a href="#reports">Go to reports</a></div>
@@ -62,16 +65,19 @@
       <article id="replay">
         <div id="handhead"></div>
         <div id="felt"></div>
+        <div id="strip" role="group" aria-label="Streets"></div>
         <div id="controls">
-          <button id="first" title="Home">First</button>
-          <button id="back" title="Left arrow">Back</button>
-          <button id="tokey" title="K">Key action</button>
-          <button id="fwd" title="Right arrow">Next</button>
-          <button id="last" title="End">Last</button>
-          <label class="note">Amounts <select id="unit"><option value="money">money</option><option value="bb">big blinds</option></select></label>
-          <span class="note">← → step, K key action, ↑ ↓ change hand</span>
+          <span class="transport" role="group" aria-label="Play the hand">
+            <button id="first" title="To the start (Home)" aria-label="To the start (Home)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h2v10H3zM13 3v10L6 8z"/></svg></button>
+            <button id="back" title="One step back (←)" aria-label="One step back (←)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.5 3v10L4.5 8z"/></svg></button>
+            <button id="tokey" title="To the key action (K)">Key action</button>
+            <button id="fwd" title="One step on (→)" aria-label="One step on (→)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3v10l7-5z"/></svg></button>
+            <button id="last" title="To the end (End)" aria-label="To the end (End)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 3h2v10h-2zM3 3v10l7-5z"/></svg></button>
+          </span>
+          <span id="unit" class="seg" role="group" aria-label="Amounts"><button data-unit="money" title="money">$</button><button data-unit="bb" title="big blinds">bb</button></span>
+          <span class="note keys">← → step, K key action, ↑ ↓ change hand</span>
         </div>
-        <ol id="log"></ol>
+        <div id="log"><div class="streets"></div></div>
         <details id="rawbox"><summary>Hand history text</summary>
           <div id="rawbar"><span id="rawmode" class="seg" role="group" aria-label="Names in the text"><button data-mode="anonymized" aria-pressed="true" title="Other names, hand number, table and date; no chat">Anonymized</button><button data-mode="original" aria-pressed="false" title="As your poker room wrote it">Original</button></span><button id="copy">Copy</button><button id="download">Download .txt</button><span id="rawsaid" class="note" role="status"></span></div>
           <pre id="raw"></pre></details>
@@ -107,7 +113,7 @@
       <label>File or hand ID contains<input id="etext" type="text" autocomplete="off" spellcheck="false"></label>
     </div>
     <div id="errors" class="scroll"></div>
-    <div class="pager"><button id="eprev">Previous</button><span id="einfo"></span><button id="enext">Next</button></div>
+    <div class="pager"><button id="eprev" disabled>Previous</button><span id="einfo"></span><button id="enext" disabled>Next</button></div>
     <h2>Database</h2>
     <p class="note">Deletes all hands, the import history and the error log from this app. Your hand history files stay where they are.</p>
     <button id="clear" class="danger">Delete all data…</button>
@@ -131,12 +137,15 @@
 </dialog>
 <script src="./preview-data.js"></script>
 <script src="./preview.js"></script>
+<script src="./defs.js"></script>
 <script src="./filter.js"></script>
 <script src="./findings.js"></script>
 <script src="./summary.js"></script>
+<script src="./loading.js"></script>
 <script src="./start.js"></script>
 <script src="./stream.js"></script>
 <script src="./export.js"></script>
 <script src="./app.js"></script>
+<script src="./replay.js"></script>
 </body>
 </html>

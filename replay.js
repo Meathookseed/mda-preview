@@ -1,0 +1,197 @@
+'use strict';
+// Hand review (RPT-11): the table, the streets below it and the buttons that play a
+// hand. Everything is drawn from the replay the server sent (S.hand). In stream mode
+// that one holds no real name, so nothing here has to hide anything, and nothing
+// here may read the original text.
+
+/* ---------- cards and amounts ---------- */
+const suit = { c: '♣', d: '♦', h: '♥', s: '♠' };
+const card = (c, more = '') => el('span', { class: 'pc ' + c[1] + more }, el('b', {}, c[0]), el('i', {}, suit[c[1]]));
+const cards = (list) => (Array.isArray(list) ? list : list ? list.split(' ') : []).map((c) => card(c));
+const backs = () => el('span', { class: 'backs', role: 'img', title: t('cards unknown'), 'aria-label': t('cards unknown') }, el('i'), el('i'));
+const signs = { USD: '$', EUR: '€', GBP: '£' };
+const money = (c, currency) => (signs[currency] ? signs[currency] + cash(c) : cash(c) + ' ' + currency);
+// amount follows the money / big blinds switch of the hand on screen.
+const amount = (c, places = 2) => (S.bb ? t('{0} bb', digits((c / S.hand.bb).toLocaleString('en-US', { maximumFractionDigits: places }))) : money(c, S.hand.currency));
+function setUnit(bb) {
+  S.bb = bb;
+  localStorage.setItem('amounts', bb ? 'bb' : 'money');
+  drawUnit();
+  if (S.hand) drawHand();
+}
+function drawUnit() {
+  const [cur, bb] = $('unit').children;
+  cur.textContent = signs[S.hand?.currency || 'USD'] || S.hand.currency;
+  cur.setAttribute('aria-pressed', String(!S.bb));
+  bb.setAttribute('aria-pressed', String(S.bb));
+}
+
+/* ---------- what a step says ---------- */
+const placeNames = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' }; // translated when drawn
+const seatOf = (name) => S.hand.seats.findIndex((p) => p.name === name);
+const placeOf = (i) => S.hand.seats[i]?.position.replace('_', '/') || '';
+// said is a step as a sentence. It leaves the first part alone where it is a name.
+const said = (s) => s.text.map((x) => (typeof x === 'number' ? amount(x) : seatOf(x) >= 0 ? x : t(x))).join('');
+const extra = (s) => (s.pct != null && s.street !== 'preflop' ? t(' ({0}% pot)', Math.round(s.pct)) : '') + (s.forced ? t(' (automatic: {0})', t(s.forced.replaceAll('_', ' '))) : '');
+// moves are the steps that are shown. Who left, sat out or lost the connection is no
+// part of the play; it stays in the hand history text.
+const moves = () => S.hand.steps.map((_, i) => i).filter((i) => S.hand.steps[i].kind !== 'notice');
+// fresh are the cards that a step put on the table: of a second board only those
+// that the first one does not have.
+function fresh(i) {
+  const now = S.hand.steps[i], before = S.hand.steps[i - 1]?.boards || [];
+  return now.kind === 'deal' ? now.boards.flatMap((b, r) => b.slice(before[r]?.length || 0)).filter((c) => !before.flat().includes(c)) : [];
+}
+const tag = (i, text) => el('span', { class: 'who' }, text || placeOf(i));
+const HOLE = /^((?:[2-9TJQKA][cdhs] ?)+)(.*)$/;
+// phrase is the parts of a step without the name in front. A name further on becomes
+// a position, cards get their colours.
+function phrase(s) {
+  return s.text.slice(seatOf(s.text[0]) >= 0 ? 1 : 0).map((x) => {
+    if (typeof x === 'number') return el('b', {}, amount(x));
+    if (seatOf(x) >= 0) return placeOf(seatOf(x)) || x;
+    const m = x.match(HOLE);
+    return m ? [el('span', { class: 'cg' }, cards(m[1].trim())), m[2] && ' ' + m[2]] : t(x).replace(/^\s*— /, ' ');
+  }).flat();
+}
+const POSTS = { ' small blind ': 'SB', ' big blind ': 'BB', ' straddle ': 'straddle', ' ante ': 'ante', ' dead blind ': 'dead blind' };
+// posts reads the first step: [{seat, what, cents}].
+function posts(s) {
+  const out = [];
+  s.text.forEach((x, i) => { if (POSTS[x] && typeof s.text[i + 1] === 'number') out.push({ seat: seatOf(s.text[i - 1]), what: POSTS[x], cents: s.text[i + 1] }); });
+  return out;
+}
+function postWords(s) {
+  const all = posts(s), antes = all.filter((p) => p.what === 'ante');
+  const rest = all.filter((p) => p.what !== 'ante').map((p) => el('span', { class: 'post' }, tag(p.seat, /^(SB|BB)$/.test(p.what) && [p.what, 'BTN/' + p.what].includes(placeOf(p.seat)) ? p.what : placeOf(p.seat)),
+    [p.what, 'BTN/' + p.what].includes(placeOf(p.seat)) ? '' : ' ' + t(p.what), ' ', el('b', {}, amount(p.cents))));
+  if (antes.length) rest.push(el('span', { class: 'post' }, t('ante'), ' ', el('b', {}, amount(antes[0].cents)), antes.length > 1 && ' ×' + antes.length));
+  return rest;
+}
+
+/* ---------- the streets ---------- */
+// row is one step; the whole line jumps to it.
+function row(i) {
+  const s = S.hand.steps[i], isKey = i === S.key, full = said(s) + extra(s);
+  const text = s.kind === 'posts' ? postWords(s) : s.kind === 'deal' ? [s.text[1] && t(s.text[1]).replace(/[()]/g, ''), ' ', el('span', { class: 'cg' }, fresh(i).map((c) => card(c)))] : phrase(s);
+  return el('li', {}, el('button', { 'data-i': i, class: 'mv ' + s.kind + (isKey ? ' key' : ''), title: full, 'aria-label': full + (isKey ? ', ' + t('Key action') : ''), onclick: () => go(i) },
+    s.seat >= 0 && s.kind !== 'uncalled' && s.kind !== 'deal' && [tag(s.seat), el('span', { class: 'nm' }, S.hand.seats[s.seat].name)],
+    el('span', { class: 'tx' }, text, s.pct != null && s.street !== 'preflop' && el('small', {}, ` ${Math.round(s.pct)}%`), s.forced && el('small', {}, ' · ' + t(s.forced.replaceAll('_', ' ')))),
+    isKey && el('span', { class: 'keytag' }, t('KEY'))));
+}
+function drawStreets() {
+  const shown = moves();
+  $('log').firstElementChild.replaceChildren(...Object.entries(placeNames).map(([street, name]) => {
+    const own = shown.filter((i) => S.hand.steps[i].street === street), first = own[0], dealt = S.hand.steps[first]?.kind === 'deal';
+    const head = el('button', { class: 'st', disabled: !own.length, ...(dealt && { 'data-i': first, title: said(S.hand.steps[first]), 'aria-label': said(S.hand.steps[first]) }), onclick: () => go(first) },
+      el('span', {}, t(name)), dealt && el('span', { class: 'cg' }, fresh(first).map((c) => card(c))));
+    const rest = dealt ? own.slice(1) : own;
+    return el('section', { class: 'street' + (own.length ? '' : ' none') }, head, own.length ? el('ol', {}, rest.map(row)) : el('p', {}, '–'));
+  }));
+  $('strip').replaceChildren(...Object.entries(placeNames).map(([street, name]) => {
+    const first = shown.find((i) => S.hand.steps[i].street === street);
+    return el('button', { 'data-street': street, disabled: first == null, title: first == null ? t('The hand ended before') : null, onclick: () => go(first) }, t(name), el('i'));
+  }));
+}
+
+/* ---------- the hand ---------- */
+function drawHand() {
+  const h = S.hand;
+  if (h.steps[S.key].kind === 'notice') S.key = S.step = moves().find((i) => i > S.key) ?? moves()[0];
+  const dealt = h.seats.filter((s) => s.dealt).length;
+  const tags = [dealt === 2 ? t('heads-up') : t('players: {0}', dealt), h.zoom && 'Zoom', h.rit && t('run it twice'), h.straddle && t('straddle'), h.cap && t('CAP {0}', amount(h.cap)), h.ante && t('ante {0}', amount(h.ante)), h.cashout && t('cash-out')].filter(Boolean);
+  const rec = h.seats.filter((s) => s.hole_source === 'summary').map((s) => s.name);
+  $('handhead').replaceChildren(el('div', { class: 'title' }, el('h2', {}, t('Hand {0}', h.hand_id.split(':')[1])),
+      rec.length > 0 && el('span', { class: 'badge', title: t('Mucked: {0}. The cards come from the hand summary.', rec.join(', ')) }, t('Recovered from SUMMARY'))),
+    el('p', { class: 'note' }, `${money(h.sb, h.currency)}/${money(h.bb, h.currency)}, ${h.table}, ${when(h.played_at)} ET, ${t('pot {0}, rake {1}', amount(h.total_pot), amount(h.rake))}${tags.length ? ', ' + tags.join(', ') : ''}`));
+  drawUnit();
+  drawStreets();
+  Export.draw();
+  drawStep();
+}
+function go(i) {
+  if (!S.hand || i == null) return;
+  S.step = i;
+  drawStep();
+}
+// walk goes d shown steps on, or to the first or last one.
+function walk(d) {
+  if (!S.hand) return;
+  const all = moves();
+  go(all[Math.min(Math.max(all.indexOf(S.step) + d, 0), all.length - 1)]);
+}
+// badges are what everybody did last on this street: {seat: [text, kind]}.
+function badges() {
+  const out = {}, now = S.hand.steps[S.step];
+  for (const i of moves()) {
+    const s = S.hand.steps[i];
+    if (i > S.step) break;
+    if (s.street !== now.street) continue;
+    if (s.kind === 'posts') for (const p of posts(s)) { if (p.what !== 'ante' && p.what !== 'dead blind') out[p.seat] = [t(p.what), 'post']; }
+    if (/^(fold|check|call|bet|raise)$/.test(s.kind)) out[s.seat] = [t(s.kind), s.kind];
+    if (s.kind === 'collect') out[s.seat] = [t('wins'), 'wins'];
+  }
+  now.all_in.forEach((x, i) => { if (x && !now.stacks[i] && !now.folded[i] && out[i]?.[1] !== 'wins') out[i] = [t('all-in'), 'allin']; });
+  return out;
+}
+function drawBoard(st) {
+  const isNew = fresh(S.step), boards = st.boards.length ? st.boards : [[]];
+  return boards.map((b) => el('div', { class: 'board' }, [0, 1, 2, 3, 4].map((k) => (b[k] ? card(b[k], isNew.includes(b[k]) ? ' new' : '') : el('span', { class: 'slot' })))));
+}
+function drawFelt() {
+  const h = S.hand, st = h.steps[S.step], key = h.steps[S.key], last = badges();
+  // The key player sits at the bottom, the others follow clockwise. All sit on the
+  // rail, evenly spread however many there are.
+  const paid = moves().some((i) => i <= S.step && /^(collect|cashout)$/.test(h.steps[i].kind)); // the winner has the chips
+  const order = h.seats.map((_, i) => i).sort((a, b) => h.seats[a].num - h.seats[b].num), hero = Math.max(0, order.indexOf(Math.max(0, key.seat)));
+  const seats = order.map((i, k) => {
+    const s = h.seats[i], a = Math.PI / 2 + 2 * Math.PI * (k - hero) / order.length, x = Math.cos(a), y = Math.sin(a), out = st.folded[i] || !s.dealt, bet = !paid && st.bets[i];
+    const side = (y > 0.01 ? ' near' : ' far') + (x < -0.01 ? ' left' : ' right');
+    const hole = !s.dealt ? null : s.hole.length ? el('span', { class: 'hole' + (s.hole_source === 'summary' ? ' found' : ''), title: s.hole_source === 'summary' ? t('from SUMMARY') : null }, cards(s.hole)) : !out && backs();
+    return el('div', { class: 'seat' + side + (st.seat === i ? ' act' : '') + (i === key.seat ? ' key' : '') + (out ? ' out' : ''), vars: { left: 50 + 50 * x + '%', top: 50 + 50 * y + '%' } },
+      hole, el('div', { class: 'id' }, el('span', { class: 'nm', title: s.name }, s.name), el('span', { class: 'stk' }, s.dealt ? [tag(i), ' ', amount(st.stacks[i], st.stacks[i] < 100 * h.bb ? 2 : 1)] : t('sitting out'))),
+      last[i] && el('span', { class: 'did ' + last[i][1] }, last[i][0]),
+      (bet || s.num === h.button_seat) && el('div', { class: 'front' }, bet ? el('span', { class: 'bet' }, el('i'), amount(bet)) : '', s.num === h.button_seat && el('span', { class: 'dealer', title: t('Dealer button') }, 'D')));
+  });
+  const pots = st.pots.length > 1 && st.pot ? st.pots.map((p, i) => t(i ? 'side {0}' : 'main {0}', amount(p.amount))).join(', ') : '';
+  $('felt').replaceChildren(el('div', { class: 'oval' }, seats, el('div', { class: 'mid' + (st.boards.length > 1 ? ' two' : '') },
+    el('p', { class: 'pot', title: pots || (paid ? null : t('With the bets of this street')) }, el('i'), el('span', {}, paid ? t('Final pot {0}', amount(h.total_pot)) : t('Pot {0}', amount(st.pot)))),
+    drawBoard(st), pots && el('p', { class: 'pots' }, pots))));
+}
+function drawStep() {
+  const h = S.hand, now = h.steps[S.step], all = moves();
+  drawFelt();
+  for (const b of $('log').querySelectorAll('[data-i]')) {
+    const on = Number(b.dataset.i) === S.step, box = $('log');
+    b.classList.toggle('on', on);
+    if (on) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+    if (on && !b.matches('.st')) { // scroll the streets only, never the page
+      const at = b.getBoundingClientRect(), all = box.getBoundingClientRect();
+      if (at.top < all.top + 34 || at.bottom > all.bottom) box.scrollTop += at.top - all.top - box.clientHeight / 2;
+    }
+  }
+  for (const b of $('strip').children) {
+    const own = all.filter((i) => h.steps[i].street === b.dataset.street), on = b.dataset.street === now.street;
+    b.classList.toggle('on', on);
+    if (on) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+    b.style.setProperty('--done', own.length ? Math.round(100 * own.filter((i) => i <= S.step).length / own.length) + '%' : '0%');
+  }
+  $('first').disabled = $('back').disabled = S.step === all[0];
+  $('last').disabled = $('fwd').disabled = S.step === all.at(-1);
+  $('tokey').disabled = false;
+}
+
+/* ---------- buttons and keys ---------- */
+for (const b of $('unit').children) b.onclick = () => setUnit(b.dataset.unit === 'bb');
+drawUnit();
+$('first').onclick = () => walk(-Infinity);
+$('back').onclick = () => walk(-1);
+$('tokey').onclick = () => go(S.key);
+$('fwd').onclick = () => walk(1);
+$('last').onclick = () => walk(Infinity);
+document.addEventListener('keydown', (e) => {
+  if ($('screen-hands').hidden || !S.hand || $('exportbox').open || e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  const f = { ArrowLeft: () => walk(-1), ArrowRight: () => walk(1), Home: () => walk(-Infinity), End: () => walk(Infinity), k: () => go(S.key),
+    ArrowUp: () => guard(moveHand)(-1), ArrowDown: () => guard(moveHand)(1) }[e.key];
+  if (f) { e.preventDefault(); f(); }
+});

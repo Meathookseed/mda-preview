@@ -17,7 +17,7 @@ function el(tag, props, ...kids) {
 /* ---------- language ---------- */
 // The code and the server speak English. For another language, the file
 // <lang>.json maps each English text to its translation (ADR-21).
-const lang = localStorage.getItem('lang') || (navigator.language.startsWith('ru') ? 'ru' : 'en');
+// boot.js has chosen the language (lang) and asked for its texts.
 let words = {};
 function lookup(s) {
   if (words[s] != null) return words[s];
@@ -30,14 +30,17 @@ function lookup(s) {
 // t translates a text and fills in {0}, {1}...
 const t = (s, ...args) => lookup(s).replace(/\{(\d)\}/g, (_, i) => args[i]);
 async function loadLang() {
-  document.documentElement.lang = lang;
   $('lang').value = lang;
   $('lang').onchange = (e) => { localStorage.setItem('lang', e.target.value); location.reload(); };
   if (lang === 'en') return;
-  words = await get(lang + '.json');
+  try {
+    words = await texts;
+  } finally {
+    document.documentElement.classList.remove('untranslated');
+  }
   document.title = t(document.title);
-  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, (n) => (n.data.trim() && !n.parentNode.closest('script, #lang') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT));
-  while (texts.nextNode()) texts.currentNode.data = texts.currentNode.data.replace(/\S(.*\S)?/s, lookup);
+  const found = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, (n) => (n.data.trim() && !n.parentNode.closest('script, #lang') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT));
+  while (found.nextNode()) found.currentNode.data = found.currentNode.data.replace(/\S(.*\S)?/s, lookup);
   for (const a of ['title', 'aria-label']) for (const e of document.body.querySelectorAll(`[${a}]`)) e.setAttribute(a, t(e.getAttribute(a)));
 }
 const digits = (s) => (lang === 'ru' ? s.replaceAll(',', '\u00a0') : s); // 1 234.50 in Russian, 1,234.50 in English
@@ -61,15 +64,17 @@ async function get(url, opt) {
   return j;
 }
 const post = (url, body) => get(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
-function alertBox(e) {
+function alertBox(e, again) {
   $('alert').hidden = !e;
   $('alert').textContent = e ? t(e.message || String(e)) : '';
+  if (again) $('alert').append(' ', el('button', { onclick: again }, t('Try again')));
 }
 const guard = (f) => async (...a) => { try { alertBox(); return await f(...a); } catch (e) { alertBox(e); } };
 
 const everybody = () => [{ label: 'all', period: 'all' }, { label: 'all', period: 'all' }];
 // S.player is a nickname, or in stream mode a token that stands for one.
-const S = { meta: null, base: {}, compare: '', player: localStorage.getItem('player') || '', sides: everybody(), tab: null, filters: {}, spots: null, sel: -1, hand: null, result: null, sub: {}, view: null, step: 0, key: -1, errOff: 0, seq: 0, stream: { enabled: false, visible: '' }, bb: localStorage.getItem('amounts') !== 'money' };
+const S = { meta: null, base: {}, compare: '', player: localStorage.getItem('player') || '', sides: everybody(), tab: null, filters: {}, spots: null, sel: -1, hand: null, result: null, sub: {}, view: null, step: 0, key: -1, errOff: 0, stream: { enabled: false, visible: '' }, bb: localStorage.getItem('amounts') !== 'money',
+  list: null, note: null, draft: false }; // note: why a report has no numbers; draft: before the first answer
 
 /* ---------- navigation ---------- */
 // The address says what is on screen: #start, #hands, #ingest, or a report with
@@ -89,7 +94,7 @@ function show() {
   if (id === 'start') guard(Start.draw)();
   if (id === 'reports') return showReport(link);
   if (id === 'ingest') guard(loadIngest)();
-  if (id === 'hands') { $('nospots').hidden = !!S.spots; $('review').hidden = !S.spots; if (S.hand) drawStep(); } // the log scrolls only while visible
+  if (id === 'hands') { $('nospots').hidden = !!S.list; $('review').hidden = !S.list; if (S.hand) drawStep(); } // the log scrolls only while visible
   return null;
 }
 let screen = '', shown = ''; // the part of the address before "/", and all of it
@@ -105,6 +110,7 @@ const linkOf = (s, sub) => '#reports/' + Findings.withSub(Filters.hash(S.meta.re
 const here = () => linkOf(selection(), S.sub[S.tab]);
 // showReport opens what a link describes. Only a link to something else loads.
 async function showReport(link) {
+  if (S.draft) return loadReport();
   let problem = null;
   if (link) {
     try {
@@ -196,14 +202,19 @@ function resetFilters(kind = homeCompare) {
   drawBars();
   setCompare(kind);
 }
-async function loadMeta() {
-  const fresh = S.meta ? untouched() : !S.tab, [meta, known] = await Promise.all([get('/api/meta'), get('/api/labels')]);
-  S.meta = meta;
+async function loadMeta(first) {
+  const fresh = S.meta ? untouched() : !S.tab, [meta, known] = first || await Promise.all([get('/api/meta'), get('/api/labels')]);
   S.known = known;
   homeCompare = Math.min(known.reg, known.fish) < known.min ? '' : 'types';
   if (fresh) Object.assign(S, { compare: homeCompare, sides: homeCompare ? ['reg', 'fish'].map((label) => ({ label, period: 'all' })) : everybody() });
+  adopt(meta);
   $('dbinfo').textContent = t('{0} hands stored', num(S.meta.hands));
   if (S.meta.trial_end) $('dbinfo').textContent += ' · ' + t('Trial version, days left: {0}', Math.max(0, Math.ceil((new Date(S.meta.trial_end) - Date.now()) / 864e5)));
+  Loading.remember({ hands: S.meta.hands, compare: homeCompare });
+}
+// adopt takes over the definitions of the filters and reports.
+function adopt(meta) {
+  S.meta = meta;
   S.people = S.meta.base.find((f) => f.key === 'label');
   S.meta.base = S.meta.base.filter((f) => f !== S.people); // chosen per side
   fillFilters();
@@ -214,35 +225,51 @@ async function loadMeta() {
 // optionName: a word like "Any" can need another form beside another filter.
 const optionName = (f, o) => words[`${f.label}: ${o.label}`] ?? t(o.label);
 const groupName = (text) => el('span', { class: 'gname' }, text);
-function filterBar(box, defs, vals, r) {
-  const at = [...box.querySelectorAll('select')].indexOf(document.activeElement);
-  const fields = defs.map((f) => {
-    const s = el('select', { 'data-key': f.key, onchange: () => {
-      vals[f.key] = s.value;
-      if (r) { fix(r, vals); share([f.key]); filterBar(box, defs, vals, r); }
-      guard(changed)();
-    } }, f.options.filter((o) => !o.hidden || o.value === vals[f.key]).map((o) => {
-      const possible = Filters.possible(o, (k) => vals[k]);
-      return el('option', { value: o.value, selected: o.value === vals[f.key], disabled: !possible || !!r && !offered(r.id, { ...vals, [f.key]: o.value }), title: possible ? null : t('Only for single raised pots') }, optionName(f, o));
-    }));
-    return el('label', {}, r && f.key === 'opp' && Summary.opponent() || t(f.label), s);
+// filterBar draws the filters of a box. If they are there already only their options
+// change, so the one in use keeps the focus. r is the report they belong to.
+function filterBar(box, defs, r) {
+  const values = () => (r ? S.filters[r.id] : S.base), vals = values();
+  const options = (f) => f.options.filter((o) => !o.hidden || o.value === vals[f.key]).map((o) => {
+    const possible = Filters.possible(o, (k) => vals[k]);
+    return el('option', { value: o.value, selected: o.value === vals[f.key], disabled: !possible || !!r && !offered(r.id, { ...vals, [f.key]: o.value }), title: possible ? null : t('Only for single raised pots') }, optionName(f, o));
   });
+  const name = (f) => r && f.key === 'opp' && Summary.opponent() || t(f.label);
+  const same = [r && r.id, !!report().stats, ...defs.map((f) => f.key)].join();
+  if (box.dataset.of === same) {
+    box.querySelectorAll('label').forEach((l) => {
+      const f = defs.find((x) => x.key === l.lastChild.dataset.key);
+      l.firstChild.data = name(f);
+      l.lastChild.replaceChildren(...options(f));
+    });
+    return;
+  }
+  const at = [...box.querySelectorAll('select')].indexOf(document.activeElement);
+  const fields = defs.map((f) => el('label', {}, name(f), el('select', { 'data-key': f.key, onchange: (e) => {
+    const v = values();
+    v[f.key] = e.target.value;
+    if (r) { fix(r, v); share([f.key]); filterBar(box, defs, r); }
+    guard(changed)();
+  } }, options(f))));
   // Every report but the Overview groups them; the order inside a group stays.
   const who = ['matchup', 'pos', 'raiser', 'opp'], some = (title, mine) => el('div', { class: 'group' }, groupName(title), fields.filter((_, i) => who.includes(defs[i].key) === mine));
   if (report().stats) box.replaceChildren(...fields);
   else if (r) box.replaceChildren(some(t('Matchup & opponent'), true), some(defs.some((f) => f.key === 'pot') ? t('Pot & board') : t('Stacks'), false));
   else box.replaceChildren(groupName(t('Stakes & tables')), ...fields);
-  if (at >= 0) box.querySelectorAll('select')[at].focus();
+  box.dataset.of = same;
+  if (at >= 0) box.querySelectorAll('select')[at]?.focus();
 }
 function drawBars() {
-  filterBar($('base'), S.meta.base, S.base);
+  filterBar($('base'), S.meta.base);
   drawSides();
   const tabs = Summary.tabs();
-  $('tabs').replaceChildren(...Object.keys(tabs).map((id) => S.meta.reports.find((r) => r.id === id)).map((r) => el('button', {
-    role: 'tab', title: tabs[r.id][1] ? t(r.title) : null, 'aria-selected': String(r.id === S.tab), onclick: () => { S.tab = r.id; S.view = null; drawBars(); guard(changed)(); },
-  }, tabs[r.id][0])));
+  if (!$('tabs').firstChild) {
+    $('tabs').append(...Object.keys(tabs).map((id) => el('button', {
+      role: 'tab', 'data-id': id, title: tabs[id][1] ? t(S.meta.reports.find((r) => r.id === id).title) : null, onclick: () => { S.tab = id; S.view = null; drawBars(); guard(changed)(); },
+    }, tabs[id][0])));
+  }
+  for (const b of $('tabs').children) b.setAttribute('aria-selected', String(b.dataset.id === S.tab));
   $('scope').textContent = tabs[S.tab][1];
-  filterBar($('filters'), report().filters, S.filters[S.tab], report());
+  filterBar($('filters'), report().filters, report());
 }
 const report = () => S.meta.reports.find((r) => r.id === S.tab);
 const params = (extra, side = 0) => new URLSearchParams({ report: S.tab, ...S.base, ...sideQuery(S.sides[side]), ...S.filters[S.tab], ...extra });
@@ -268,7 +295,7 @@ function sideQuery(s) {
 }
 const playerName = (name) => (S.stream.enabled ? Stream.label(name) : name);
 const whoName = (s) => (s.label === 'player' ? playerName(S.player) : s.label === 'field' ? t('Field') : t(S.people.options.find((o) => o.value === s.label).label));
-const whenName = (s) => (s.period === 'own' ? `${s.from || '…'} – ${s.to || '…'}` : s.period === 'all' ? t('All time') : S.stream.enabled ? t(s.period === 'month' ? 'Latest month' : 'Quarter before') : periods()[s.period].name);
+const whenName = (s) => (s.period === 'own' ? `${s.from || '…'} – ${s.to || '…'}` : s.period === 'all' ? t('All time') : S.stream.enabled || S.draft ? t(s.period === 'month' ? 'Latest month' : 'Quarter before') : periods()[s.period].name);
 // sideName says only what differs between the two sides.
 function sideName(s) {
   const [a, b] = S.sides, when = whenName(a) !== whenName(b);
@@ -291,25 +318,38 @@ function setCompare(kind) {
 }
 function drawSides() {
   const change = () => { if (S.compare) S.compare = 'own'; drawSides(); guard(changed)(); };
-  const pick = (value, options, set) => el('select', { onchange: (e) => set(e.target.value) }, options.map(([v, l]) => el('option', { value: v, selected: v === value }, l)));
-  const p = periods();
-  const side = (s, i) => [
-    el('label', {}, S.compare ? t(i ? 'Right column' : 'Left column') : t('Player acting'), pick(s.label, S.people.options.map((o) => [o.value, t(o.label)]), (v) => { s.label = v; change(); })),
-    el('label', {}, t('Period'), pick(s.period, S.stream.enabled ? ['all', 'month', 'quarter'].map((period) => [period, whenName({ period })])
-      : [['all', t('All time')], ['month', `${p.month.name}, ${t('Latest month').toLowerCase()}`], ['quarter', `${p.quarter.name}, ${t('Quarter before').toLowerCase()}`], ['own', t('Own dates')]],
-      (v) => { if (v === 'own') Object.assign(s, { from: '', to: '' }, p[s.period]); s.period = v; change(); })),
-    s.period === 'own' && ['from', 'to'].map((k) => {
-      const i = el('input', { type: 'date', value: s[k], onchange: () => { s[k] = i.value; if (S.compare && S.compare !== 'own') change(); else guard(changed)(); } });
-      return el('label', {}, t(k === 'from' ? 'From' : 'To'), i);
-    })];
-  const sides = S.compare ? S.sides : S.sides.slice(0, 1);
-  $('who').replaceChildren(...[!report().stats && groupName(t('Players & period')),
-    // The buttons above say the same; beside tables they are enough. An own choice
-    // begins with changing a column.
-    report().stats && el('label', {}, t('Compare'), pick(S.compare, [['', t('No comparison')], ['types', t('Regs vs fish')], ['field', t('Player vs field')], ['time', t('Month vs quarter')], ['own', t('Own choice')]], setCompare)),
-    el('div', { class: 'pairs' }, sides.map((s, i) => el('div', { class: 'pair' + (S.compare ? ' boxed' : '') }, side(s, i).flat())))].filter(Boolean));
+  const p = periods(), sides = S.compare ? S.sides : S.sides.slice(0, 1);
+  // What each list offers: [value, options, what a choice does]. S.sides is read
+  // when something is chosen, because a comparison puts new ones there.
+  const lists = sides.flatMap((s, i) => [
+    [s.label, S.people.options.map((o) => [o.value, t(o.label)]), (v) => { S.sides[i].label = v; change(); }],
+    [s.period, S.stream.enabled ? ['all', 'month', 'quarter'].map((period) => [period, whenName({ period })])
+      : [['all', t('All time')], ['month', `${S.draft ? '….…' : p.month.name}, ${t('Latest month').toLowerCase()}`], ['quarter', `${S.draft ? '….…' : p.quarter.name}, ${t('Quarter before').toLowerCase()}`], ['own', t('Own dates')]],
+    (v) => { if (v === 'own') Object.assign(S.sides[i], { from: '', to: '' }, periods()[S.sides[i].period]); S.sides[i].period = v; change(); }]]);
+  // The buttons above say the same; beside tables they are enough. An own choice
+  // begins with changing a column.
+  if (report().stats) lists.unshift([S.compare, [['', t('No comparison')], ['types', t('Regs vs fish')], ['field', t('Player vs field')], ['time', t('Month vs quarter')], ['own', t('Own choice')]], setCompare]);
+  const options = ([value, list]) => list.map(([v, l]) => el('option', { value: v, selected: v === value }, l));
+  const box = $('who'), old = [...box.querySelectorAll('select')], same = [!!S.compare, !!report().stats, S.stream.enabled, ...sides.map((s) => s.period === 'own')].join();
+  if (box.dataset.of === same) { // only the choices change, so the list in use keeps the focus
+    old.forEach((x, i) => x.replaceChildren(...options(lists[i])));
+    box.querySelectorAll('input').forEach((x) => { x.value = S.sides[x.dataset.side][x.dataset.end] || ''; });
+  } else {
+    const at = old.indexOf(document.activeElement);
+    const selects = lists.map((x) => el('select', { onchange: (e) => x[2](e.target.value) }, options(x)));
+    const compare = report().stats && el('label', {}, t('Compare'), selects.shift());
+    const side = (s, i) => [
+      el('label', {}, S.compare ? t(i ? 'Right column' : 'Left column') : t('Player acting'), selects[2 * i]),
+      el('label', {}, t('Period'), selects[2 * i + 1]),
+      ...(s.period === 'own' ? ['from', 'to'].map((k) => el('label', {}, t(k === 'from' ? 'From' : 'To'), el('input', { type: 'date', value: s[k], 'data-side': i, 'data-end': k,
+        onchange: (e) => { S.sides[i][k] = e.target.value; if (S.compare && S.compare !== 'own') change(); else guard(changed)(); } }))) : [])];
+    box.replaceChildren(...[!report().stats && groupName(t('Players & period')), compare,
+      el('div', { class: 'pairs' }, sides.map((s, i) => el('div', { class: 'pair' + (S.compare ? ' boxed' : '') }, side(s, i))))].filter(Boolean));
+    box.dataset.of = same;
+    if (at >= 0) box.querySelectorAll('select')[at]?.focus();
+  }
   // What a choice adds comes last, so everything before it stays in place.
-  $('nick').replaceChildren(...(sides.some(named) ? [el('label', {}, t('Nickname') + ' ', nickBox(changed))] : []));
+  if (!$('nick').contains(document.activeElement) || !sides.some(named)) $('nick').replaceChildren(...(sides.some(named) ? [el('label', {}, t('Nickname') + ' ', nickBox(changed))] : []));
 }
 // nickBox suggests nicknames while typing. Only a complete one counts.
 let nickTimer = 0;
@@ -352,7 +392,8 @@ function drawBar() {
   if (S.compare === 'time' || S.compare === 'own') chips.push(chip((a.label !== 'all' && whoName(a) === whoName(b) ? whoName(a) + ': ' : '') + S.sides.map(sideName).join(' / '), true));
   const active = [...chips, ...of(report().filters, S.filters[S.tab]), ...of(S.meta.base, S.base)];
   $('active').replaceChildren(...(!report().stats ? [el('span', { class: 'calm' }, active.flatMap((c, i) => [i > 0 && ' · ', el('span', { class: c.classList.contains('changed') ? 'changed' : '' }, c.textContent)]))] : active));
-  $('switch').replaceChildren(...compares().map(([k, l]) => el('button', { 'data-kind': k || 'none', 'aria-pressed': String(S.compare === k && (!!k || a.label === 'all')), onclick: () => (k ? setCompare(k) : resetFilters('')) }, l)));
+  if (!$('switch').firstChild) $('switch').append(...compares().map(([k, l]) => el('button', { 'data-kind': k || 'none', onclick: () => (k ? setCompare(k) : resetFilters('')) }, l)));
+  compares().forEach(([k], i) => $('switch').children[i].setAttribute('aria-pressed', String(S.compare === k && (!!k || a.label === 'all'))));
   $('drawer').hidden = localStorage.getItem('filters') !== 'open';
   $('toggle').textContent = t('Filters') + ($('drawer').hidden ? ' ▾' : ' ▴');
   $('toggle').setAttribute('aria-expanded', String(!$('drawer').hidden));
@@ -366,65 +407,71 @@ $('reset').onclick = () => resetFilters();
 
 // getSides loads what is on screen. Two groups over the same period come from one
 // request, because the app counts them together in about the time of one.
-async function getSides() {
-  if (!S.compare) return [await get('/api/report?' + params())];
+async function getSides(opt) {
+  if (!S.compare) return [await get('/api/report?' + params(), opt)];
   const [a, b] = S.sides.map(sideQuery);
-  if (a.from === b.from && a.to === b.to && a.period === b.period) return get('/api/report?' + params({ ...(a.player || b.player ? { player: S.player } : {}), versus: b.label }));
-  return Promise.all([get('/api/report?' + params()), get('/api/report?' + params({}, 1))]);
+  if (a.from === b.from && a.to === b.to && a.period === b.period) return get('/api/report?' + params({ ...(a.player || b.player ? { player: S.player } : {}), versus: b.label }), opt);
+  return Promise.all([get('/api/report?' + params(), opt), get('/api/report?' + params({}, 1), opt)]);
 }
 // handsOf is 0 if a side has no hands. The hands of a report are counted without
 // regard to who plays, so a group nobody belongs to is known from its players.
 const handsOf = (r, side) => (r.stats ? r.stats.find((s) => s.key === 'hands').hits : S.known[S.sides[side].label] === 0 ? 0 : r.hands);
+// drawResult shows the numbers of S.result, or why there are none: S.note.
+function drawResult() {
+  const x = S.result;
+  if (x?.tab !== S.tab) { Loading.report(S.note); return; }
+  Loading.put(x.r.stats ? drawStats(x.r, x.right, x.right && x.names) : Summary.draw(x));
+}
+// loadReport asks for the numbers of the open report (RPT-10). Numbers of the same
+// report stay on the screen until then, otherwise its empty frame is there at once.
 async function loadReport() {
   S.loaded = true;
   drawBar();
-  if (!S.meta.hands) {
-    $('context').textContent = '';
+  const job = Loading.begin('report', $('tables'));
+  // none: there is nothing to show, and why.
+  const none = (note) => {
+    $('context').textContent = ''; // the old numbers belong to other filters
+    Object.assign(S, { result: null, note });
+    drawResult();
+    job.end();
+  };
+  if (!S.draft && !S.meta.hands) {
+    none({ text: t('No hands yet.') });
     $('tables').replaceChildren(el('div', { class: 'empty' }, el('p', {}, t('No hands yet.')), el('a', { href: '#ingest' }, t('Import hands'))));
     return;
   }
-  const seq = ++S.seq;
-  if (!S.player && (S.compare ? S.sides : S.sides.slice(0, 1)).some(named)) {
-    $('context').textContent = '';
-    $('tables').replaceChildren(el('div', { class: 'empty' }, el('p', {}, t('Enter the nickname of the player.'))));
-    $('tables').classList.remove('busy');
+  if (!S.player && (S.compare ? S.sides : S.sides.slice(0, 1)).some(named)) { none({ text: t('Enter the nickname of the player.') }); return; }
+  S.note = null;
+  Loading.blank($('context'));
+  if (S.result?.tab !== S.tab || $('tables').querySelector(':scope > .skel')) drawResult();
+  if (S.draft) return; // the first answers are on their way, then this runs again
+  let r, right;
+  try {
+    [r, right] = await getSides({ signal: job.signal });
+  } catch (e) {
+    if (job.now()) none(Loading.failure(e, () => { $('tables').focus(); loadReport(); }));
     return;
   }
-  $('tables').classList.add('busy');
-  try {
-    const [r, right] = await getSides();
-    if (seq !== S.seq) return; // a newer request replaced this one
-    const have = [r, right].map((x, i) => (x ? handsOf(x, i) : 0));
-    S.result = { tab: S.tab, r, right, names: S.sides.map(sideName), have };
-    if (!have[0] && !have[1]) {
-      $('context').textContent = '';
-      $('tables').replaceChildren(el('div', { class: 'empty' }, el('p', {}, S.compare === 'types' ? Summary.unknown(S.result.names.join(' / ')) : t('No hands match these filters.')), !untouched() && el('button', { onclick: () => resetFilters() }, t('Reset'))));
-      S.result = null;
-      Start.arrived();
-      return;
-    }
-    if (have[0] && have[1]) {
-      const [a, b] = S.sides.map(sideName);
-      $('context').textContent = t('Numbers are percentages. Δ is {0} minus {1}: its colour is that of the group with the higher number, which does not mean better. A bold, coloured Δ is larger than chance alone would explain (95%); only cells with {2}+ spots on both sides are tested, the others stay grey and italic. Among this many cells about one in twenty is marked by chance; key findings pass a stricter test. Left out: {3}. {4} ms', b, a, S.meta.min_sample, r.excluded.map((x) => t(x)).join(', '), Math.round(Math.max(r.ms, right.ms)));
-      $('tables').replaceChildren(r.stats ? drawStats(r, right, [a, b]) : Summary.draw(S.result));
-      Start.arrived();
-      return;
-    }
-    const shown = have[0] ? r : right;
-    $('context').textContent = t('{0} hands match. Left out: {1}. Italic "low" cells have under {2} spots. {3} ms', num(shown.hands), shown.excluded.map((x) => t(x)).join(', '), S.meta.min_sample, Math.round(shown.ms));
-    $('tables').replaceChildren(r.stats ? drawStats(r, right, right && S.result.names) : Summary.draw(S.result));
-  } catch (e) {
-    if (seq !== S.seq) return;
-    $('context').textContent = ''; // the old numbers belong to other filters
-    S.result = null;
-    $('tables').replaceChildren();
-    throw e;
-  } finally {
-    if (seq === S.seq) $('tables').classList.remove('busy');
+  if (!job.now()) return; // a newer request replaced this one
+  const have = [r, right].map((x, i) => (x ? handsOf(x, i) : 0)), names = S.sides.map(sideName);
+  if (!have[0] && !have[1]) {
+    none({ text: S.compare === 'types' ? Summary.unknown(names.join(' / ')) : t('No hands match these filters.'), ...(!untouched() && { act: () => { $('tables').focus(); resetFilters(); }, label: t('Reset') }) });
+    Start.arrived();
+    return;
   }
+  S.result = { tab: S.tab, r, right, names, have };
+  const [a, b] = names, shown = have[0] ? r : right, out = shown.excluded.map((x) => t(x)).join(', ');
+  $('context').textContent = have[0] && have[1]
+    ? t('Numbers are percentages. Δ is {0} minus {1}: its colour is that of the group with the higher number, which does not mean better. A bold, coloured Δ is larger than chance alone would explain (95%); only cells with {2}+ spots on both sides are tested, the others stay grey and italic. Among this many cells about one in twenty is marked by chance; key findings pass a stricter test. Left out: {3}. {4} ms', b, a, S.meta.min_sample, out, Math.round(Math.max(r.ms, right.ms)))
+    : t('{0} hands match. Left out: {1}. Italic "low" cells have under {2} spots. {3} ms', num(shown.hands), out, S.meta.min_sample, Math.round(shown.ms));
+  drawResult();
+  if (r.stats) Loading.remember({ months: new Set([shown.stats[0].first, shown.stats[0].last].filter(Boolean).map((d) => d.slice(0, 7))).size });
+  job.end();
+  if (have[0] && have[1]) Start.arrived();
 }
+
 // openCell lists the hands of a cell, titled in the page's language.
-const openCell = (tb, row, col, side) => guard(() => openSpots({ table: tb.id, row: row.key, col: col ? col.key : '' }, [tb.title, row.label, col && col.label].filter(Boolean), side))();
+const openCell = (tb, row, col, side) => !Loading.busy($('tables')) && guard(() => openSpots({ table: tb.id, row: row.key, col: col ? col.key : '' }, [tb.title, row.label, col && col.label].filter(Boolean), side))();
 const tableBox = (tb, head, rows, cls) => el('div', { 'data-table': tb.id }, el('h2', {}, t(tb.title)), el('p', { class: 'note' }, [tb.note, tb.raise_note].filter(Boolean).map((x) => t(x)).join(' ')),
   el('div', { class: 'scroll' }, el('table', { class: cls || '' }, el('thead', {}, head), el('tbody', {}, rows))));
 const signed = (x) => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(1);
@@ -579,47 +626,79 @@ async function openSpots(cell, title, side) {
   // Freeze the filters: changing a report later must not change this list.
   S.query = params(cell, side);
   S.list = { title, filters: filterParts(side), link: here(), player: S.player, when: { ...S.sides[side] } };
+  S.spots = S.hand = null; // another list: its frame is shown until the hands are there
   drawListHead();
   location.hash = '#hands';
   show(); // scrolling to the selected hand only works on a visible screen
   await page(0);
 }
+// spotRow is one decision in the list.
+const spotRow = (s, i) => el('button', { onclick: () => guard(select)(i) },
+  el('span', {}, `${s.position.replace('_', '/')} ${s.player}`),
+  el('span', {}, t(s.action) + (s.size_pct != null ? ` ${Math.round(s.size_pct)}%` : '') + (s.action !== 'bet' && s.size_pct == null && s.facing_pct != null ? ' ' + t('vs {0}%', Math.round(s.facing_pct)) : '')),
+  el('span', { class: 'sub' }, s.hole_source === 'summary' ? el('span', { class: 'hole found', title: t('from SUMMARY') }, cards(s.hole)) : s.hole ? cards(s.hole) : backs(), ' ', s.dealt === 2 && el('span', { class: 'badge' }, t('heads-up')), s.hole_source === 'summary' && el('span', { class: 'badge src', title: t('from SUMMARY') }, 'SUMMARY')),
+  el('span', { class: 'sub' }, `${money(s.sb, s.currency)}/${money(s.bb, s.currency)}, ${when(s.played_at)}`),
+  el('span', { class: 'sub last' }, s.strength ? t('Final hand: {0}', t(s.strength)) : s.hole ? '\u00a0' : t('cards unknown')));
 async function page(offset, pick) {
-  S.query.set('offset', offset);
-  const p = await get('/api/spots?' + S.query);
-  S.spots = p;
-  $('spots').replaceChildren(...p.spots.map((s, i) => el('button', { onclick: () => guard(select)(i) },
-    el('span', {}, `${s.position.replace('_', '/')} ${s.player}`),
-    el('span', {}, t(s.action) + (s.size_pct != null ? ` ${Math.round(s.size_pct)}%` : '') + (s.action !== 'bet' && s.size_pct == null && s.facing_pct != null ? ' ' + t('vs {0}%', Math.round(s.facing_pct)) : '')),
-    el('span', { class: 'sub' }, cards(s.hole), ' ', s.dealt === 2 && el('span', { class: 'badge' }, t('heads-up')), s.hole_source === 'summary' && el('span', { class: 'badge' }, t('from SUMMARY'))),
-    el('span', { class: 'sub' }, `${s.currency} ${cash(s.sb)}/${cash(s.bb)}, ${when(s.played_at)}`),
-    s.strength && el('span', { class: 'sub' }, t('Final hand: {0}', t(s.strength))))));
-  $('pinfo').textContent = p.total ? t('{0}–{1} of {2}', num(p.offset + 1), num(p.offset + p.spots.length), num(p.total)) : t('No hands');
-  $('export').disabled = !p.total;
-  $('pprev').disabled = !p.offset;
-  $('pnext').disabled = p.offset + p.spots.length >= p.total;
+  const job = Loading.begin('spots', $('spots'));
+  Loading.begin('hand', $('replay')).end(); // a hand of the list before is not wanted any more
   $('nospots').hidden = true;
   $('review').hidden = false;
-  if (p.spots.length) await select(pick === 'last' ? p.spots.length - 1 : Math.min(pick || 0, p.spots.length - 1));
+  if (!S.spots) Loading.list();
+  if (!S.hand) Loading.hand();
+  // none: the list has no hands to show, and why.
+  const none = (note) => {
+    S.spots = S.hand = null;
+    Loading.list(note);
+    Loading.hand({ text: t('No hand is open.') });
+    job.end();
+  };
+  const q = new URLSearchParams(S.query);
+  q.set('offset', offset);
+  let p;
+  try {
+    p = await get('/api/spots?' + q, { signal: job.signal });
+  } catch (e) {
+    if (job.now()) none(Loading.failure(e, () => guard(page)(offset, pick)));
+    return;
+  }
+  if (!job.now()) return; // a newer list replaced this one
+  S.query = q;
+  if (!p.spots.length) { none({ text: t('No hands') }); return; }
+  S.spots = p;
+  $('spots').replaceChildren(...p.spots.map(spotRow));
+  $('spots').scrollTop = 0;
+  $('pinfo').textContent = t('{0}–{1} of {2}', num(p.offset + 1), num(p.offset + p.spots.length), num(p.total));
+  $('export').disabled = false;
+  $('pprev').disabled = !p.offset;
+  $('pnext').disabled = p.offset + p.spots.length >= p.total;
+  job.end();
+  await select(pick === 'last' ? p.spots.length - 1 : Math.min(pick || 0, p.spots.length - 1));
 }
 async function select(i) {
+  const s = S.spots.spots[i], job = Loading.begin('hand', $('replay'));
   S.sel = i;
-  const s = S.spots.spots[i];
-  [...$('spots').children].forEach((b, k) => b.classList.toggle('on', k === i));
+  [...$('spots').children].forEach((b, k) => { b.classList.toggle('on', k === i); if (k === i) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
   $('spots').children[i].scrollIntoView({ block: 'nearest' });
+  if (!S.hand) Loading.hand();
   let h;
   try {
-    h = await get('/api/hand?id=' + encodeURIComponent(s.hand_id));
+    h = await get('/api/hand?id=' + encodeURIComponent(s.hand_id), { signal: job.signal });
   } catch (e) {
-    if (S.sel === i) { S.hand = null; $('replay').classList.add('failed'); } // not the hand before it
-    throw e;
+    if (!job.now()) return;
+    S.hand = null; // not the hand before it
+    Loading.hand(Loading.failure(e, () => guard(select)(i)));
+    job.end();
+    return;
   }
-  if (S.sel !== i) return;
+  if (!job.now()) return;
   S.hand = h;
-  $('replay').classList.remove('failed');
   S.key = Math.max(0, h.steps.findIndex((x) => x.seq === s.seq));
   S.step = S.key;
+  $('replay').classList.remove('skel', 'noted');
+  $('log').inert = $('raw').inert = $('strip').inert = false;
   drawHand();
+  job.end();
 }
 const moveHand = async (d) => {
   if (!S.spots) return;
@@ -629,109 +708,28 @@ const moveHand = async (d) => {
   else if (d < 0 && p.offset) await page(p.offset - p.limit, 'last');
 };
 
-/* ---------- replay ---------- */
-const suit = { c: '♣', d: '♦', h: '♥', s: '♠' };
-function cards(list) {
-  const a = Array.isArray(list) ? list : (list ? list.split(' ') : []);
-  return a.map((c) => el('span', { class: 'pc ' + c[1] }, c[0] + suit[c[1]]));
-}
-// amount follows the money / big blinds switch of the hand on screen.
-const amount = (c) => (S.bb ? t('{0} bb', digits((c / S.hand.bb).toLocaleString('en-US', { maximumFractionDigits: 2 }))) : cash(c));
-// said leaves the first part of a step alone where it is a name.
-const said = (s) => s.text.map((x) => (typeof x === 'number' ? amount(x) : S.hand.seats.some((p) => p.name === x) ? x : t(x))).join('');
-function setUnit(bb) {
-  S.bb = bb;
-  localStorage.setItem('amounts', bb ? 'bb' : 'money');
-  if (S.hand) drawHand();
-}
-$('unit').onchange = (e) => setUnit(e.target.value === 'bb');
-$('unit').value = S.bb ? 'bb' : 'money';
-const placeNames = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' }; // translated when drawn
-function drawHand() {
-  const h = S.hand;
-  const dealt = h.seats.filter((s) => s.dealt).length;
-  const tags = [dealt === 2 ? t('heads-up') : t('players: {0}', dealt), h.zoom && 'Zoom', h.rit && t('run it twice'), h.straddle && t('straddle'), h.cap && t('CAP {0}', amount(h.cap)), h.ante && t('ante {0}', amount(h.ante)), h.cashout && t('cash-out')].filter(Boolean);
-  const rec = h.seats.filter((s) => s.hole_source === 'summary').map((s) => s.name);
-  $('handhead').replaceChildren(el('h2', {}, t('Hand {0}', h.hand_id.split(':')[1])),
-    el('p', { class: 'note' }, `${h.currency} ${cash(h.sb)}/${cash(h.bb)}, ${h.table}, ${when(h.played_at)} ET, ${t('pot {0}, rake {1}', amount(h.total_pot), amount(h.rake))}${tags.length ? ', ' + tags.join(', ') : ''}`),
-    rec.length ? el('p', {}, el('span', { class: 'badge' }, t('Recovered from SUMMARY')), ' ' + t('Mucked: {0}. The cards come from the hand summary.', rec.join(', '))) : '');
-  const log = [];
-  let street = '';
-  const keyStreet = h.steps[S.key].street;
-  h.steps.forEach((s, i) => {
-    if (s.street !== street) {
-      street = s.street;
-      log.push(el('li', { class: 'st' + (street === keyStreet ? ' key' : '') }, t(placeNames[street])));
-    }
-    const pct = s.pct != null && s.street !== 'preflop' ? t(' ({0}% pot)', Math.round(s.pct)) : '';
-    log.push(el('li', {}, el('button', { 'data-i': i, class: i === S.key ? 'key' : '', onclick: () => go(i) },
-      said(s) + pct + (s.forced ? t(' (automatic: {0})', t(s.forced.replaceAll('_', ' '))) : ''))));
-  });
-  $('log').replaceChildren(...log);
-  Export.draw();
-  drawStep();
-}
-function go(i) {
-  if (!S.hand) return;
-  S.step = Math.min(Math.max(i, 0), S.hand.steps.length - 1);
-  drawStep();
-}
-function drawStep() {
-  const h = S.hand, st = h.steps[S.step], key = h.steps[S.key];
-  const n = h.seats.length;
-  // The key player sits at the bottom, the others follow clockwise.
-  const hero = Math.max(0, key.seat);
-  const kids = h.seats.map((s, i) => {
-    const a = Math.PI / 2 + 2 * Math.PI * ((s.num - h.seats[hero].num + 6) % 6) / 6;
-    const x = 50 + 39 * Math.cos(a), y = 50 + 40 * Math.sin(a);
-    const seat = el('div', { class: 'seat' + (st.seat === i ? ' act' : '') + (i === key.seat ? ' key' : '') + (st.folded[i] || !s.dealt ? ' out' : ''), vars: { left: x + '%', top: y + '%' } },
-      el('span', { class: 'nm', title: s.name }, s.name),
-      el('div', { class: 'hole' }, s.hole.length ? cards(s.hole) : (!s.dealt ? '' : st.folded[i] ? t('folded') : t('cards unknown')), s.hole_source === 'summary' && el('span', { class: 'badge' }, 'SUMMARY')),
-      el('div', {}, `${s.dealt ? s.position.replace('_', '/') : t('sitting out')}, ${st.all_in[i] && !st.stacks[i] ? t('all-in') : amount(st.stacks[i])}`),
-      s.num === h.button_seat && el('span', { class: 'dealer', title: t('Dealer button') }, 'D'));
-    const bet = st.bets[i] ? el('div', { class: 'bet', vars: { left: 50 + 21 * Math.cos(a) + '%', top: 50 + 20 * Math.sin(a) + '%' } }, amount(st.bets[i])) : null;
-    return [seat, bet];
-  }).flat().filter(Boolean);
-  const pots = st.pots.length > 1 && st.pot ? st.pots.map((p, i) => t(i ? 'side {0}' : 'main {0}', amount(p.amount))).join(', ') : '';
-  kids.push(el('div', { class: 'mid' }, st.boards.map((b) => el('div', {}, cards(b))), el('p', {}, t('Total pot: {0}', amount(st.pot))), pots && el('div', {}, pots)));
-  $('felt').replaceChildren(...kids);
-  for (const b of $('log').querySelectorAll('button')) {
-    const on = Number(b.dataset.i) === S.step;
-    b.classList.toggle('on', on);
-    if (on) { // scroll the log only, never the page
-      const box = $('log');
-      if (b.offsetTop < box.scrollTop + box.offsetTop || b.offsetTop + b.offsetHeight > box.scrollTop + box.offsetTop + box.clientHeight) box.scrollTop = b.offsetTop - box.offsetTop - box.clientHeight / 2;
-    }
-  }
-  $('first').disabled = $('back').disabled = S.step === 0;
-  $('last').disabled = $('fwd').disabled = S.step === h.steps.length - 1;
-}
 Export.init();
-$('first').onclick = () => go(0);
-$('back').onclick = () => go(S.step - 1);
-$('tokey').onclick = () => go(S.key);
-$('fwd').onclick = () => go(S.step + 1);
-$('last').onclick = () => go(Infinity);
 $('pprev').onclick = () => guard(page)(S.spots.offset - S.spots.limit);
 $('pnext').onclick = () => guard(page)(S.spots.offset + S.spots.limit);
-document.addEventListener('keydown', (e) => {
-  if ($('screen-hands').hidden || !S.hand || $('exportbox').open || e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
-  const f = { ArrowLeft: () => go(S.step - 1), ArrowRight: () => go(S.step + 1), Home: () => go(0), End: () => go(Infinity), k: () => go(S.key),
-    ArrowUp: () => guard(moveHand)(-1), ArrowDown: () => guard(moveHand)(1) }[e.key];
-  if (f) { e.preventDefault(); f(); }
-});
 
 /* ---------- import and errors ---------- */
 let timer = 0, wasRunning = false, sending = null; // sending: files on their way to the app
 async function loadIngest() {
-  if (S.stream.enabled) { // file names, paths and error texts; the server refuses them too
+  if (S.draft ? localStorage.getItem('veiled') : S.stream.enabled) { // file names, paths and error texts; the server refuses them too
     $('importbody').hidden = true;
+    for (const id of ['runs', 'errors']) $(id).replaceChildren(); // the frame of a page that did not know it yet
     $('importhidden').hidden = false;
     return;
   }
-  await poll();
-  await loadRuns();
-  await loadErrors(0);
+  $('importbody').hidden = false;
+  $('importhidden').hidden = true;
+  if (!$('runs').firstChild) {
+    Loading.rows($('runs'), runsTable, [16, 24, 9, -5, -7, -7, -4, -4, -4, -5], Loading.seen.runs);
+    Loading.rows($('errors'), errorsTable, [6, 20, 30, 12, 24, -4, 4], Loading.seen.errors);
+    for (const id of ['erun', 'ereason']) if (!$(id).firstChild) $(id).append(el('option', { value: '' }, t('Loading…')));
+  }
+  if (S.draft) return;
+  await Promise.all([poll(), loadRuns(), loadErrors(0)]);
 }
 function busy(on) {
   for (const id of ['go', 'pickfiles', 'pickfolder', 'clear']) $(id).disabled = on;
@@ -822,8 +820,8 @@ $('clear').onclick = guard(async () => {
   $('cancel').hidden = true;
   try {
     await post('/api/clear');
-    S.seq++; // a report still on its way shows deleted hands
-    S.spots = S.hand = null;
+    Loading.begin('report', $('tables')).end(); // one still on its way shows deleted hands
+    S.result = S.spots = S.hand = S.list = null;
     $('ereason').value = '';
   } finally {
     await poll(); // enables the buttons again
@@ -833,32 +831,60 @@ $('clear').onclick = guard(async () => {
 });
 
 const td = (v, n) => el('td', { class: n ? 'num' : '', title: n ? null : v }, v);
+const runsTable = (rows) => el('table', { class: 'left' },
+  el('thead', {}, el('tr', {}, [t('Started (UTC)'), t('Source'), t('Status')].map((h) => el('th', {}, h)), [t('Files'), t('Hands'), t('New'), t('Duplicate'), t('Unsupported'), t('Failed'), t('Time')].map((h) => el('th', { class: 'num' }, h)))),
+  el('tbody', {}, rows));
+const errorsTable = (rows) => el('table', { class: 'left' },
+  el('thead', {}, el('tr', {}, [t('Type'), t('Reason'), t('Detail'), t('Hand'), t('File'), t('Line'), t('Text')].map((h) => el('th', {}, h)))),
+  el('tbody', {}, rows));
 async function loadRuns() {
-  const runs = await get('/api/runs');
-  $('runs').replaceChildren(runs.length ? el('table', { class: 'left' },
-    el('thead', {}, el('tr', {}, [t('Started (UTC)'), t('Source'), t('Status')].map((h) => el('th', {}, h)), [t('Files'), t('Hands'), t('New'), t('Duplicate'), t('Unsupported'), t('Failed'), t('Time')].map((h) => el('th', { class: 'num' }, h)))),
-    el('tbody', {}, runs.map((r) => el('tr', {}, td(when(r.started)), td(r.path), td(t(r.status) + (r.message ? ': ' + r.message : '')),
-      td(`${num(r.files_done)} / ${num(r.files_total)}`, 1), [r.hands_seen, r.hands_ok, r.hands_dup, r.hands_unsupported, r.hands_err].map((x) => td(num(x), 1)),
-      td(r.finished ? ((new Date(r.finished) - new Date(r.started)) / 1000).toFixed(1) + ' ' + t('s') : '–', 1))))) : el('p', { class: 'note' }, t('No imports yet.')));
+  const job = Loading.begin('runs', $('runs'));
+  let runs;
+  try {
+    runs = await get('/api/runs', { signal: job.signal });
+  } catch (e) {
+    if (job.now()) Loading.rows($('runs'), runsTable, [], 0, Loading.failure(e, guard(loadRuns)));
+    if (!$('erun').value) $('erun').replaceChildren(el('option', { value: '' }, t('All imports')));
+    job.end();
+    return;
+  }
+  if (!job.now()) return;
+  $('runs').replaceChildren(runs.length ? runsTable(runs.map((r) => el('tr', {}, td(when(r.started)), td(r.path), td(t(r.status) + (r.message ? ': ' + r.message : '')),
+    td(`${num(r.files_done)} / ${num(r.files_total)}`, 1), [r.hands_seen, r.hands_ok, r.hands_dup, r.hands_unsupported, r.hands_err].map((x) => td(num(x), 1)),
+    td(r.finished ? ((new Date(r.finished) - new Date(r.started)) / 1000).toFixed(1) + ' ' + t('s') : '–', 1)))) : el('p', { class: 'note' }, t('No imports yet.')));
+  Loading.remember({ runs: Math.min(runs.length, 20) });
   const cur = $('erun').value;
   $('erun').replaceChildren(el('option', { value: '' }, t('All imports')), ...runs.map((r) => el('option', { value: r.id, selected: r.id === cur }, when(r.started) + ', ' + r.path)));
+  job.end();
 }
 async function loadErrors(offset) {
+  const job = Loading.begin('errors', $('errors'));
   const [category, reason] = ($('ereason').value || '|').split('|');
-  const p = await get('/api/errors?' + new URLSearchParams({ run: $('erun').value, category, reason, text: $('etext').value.trim(), offset }));
+  let p;
+  try {
+    p = await get('/api/errors?' + new URLSearchParams({ run: $('erun').value, category, reason, text: $('etext').value.trim(), offset }), { signal: job.signal });
+  } catch (e) {
+    if (job.now()) Loading.rows($('errors'), errorsTable, [], 0, Loading.failure(e, () => guard(loadErrors)(offset)));
+    if (!$('ereason').value) $('ereason').replaceChildren(el('option', { value: '' }, t('All reasons')));
+    job.end();
+    return;
+  }
+  if (!job.now()) return;
   S.errOff = offset;
   const cur = $('ereason').value;
   $('ereason').replaceChildren(el('option', { value: '' }, t('All reasons')), ...p.reasons.map((r) => {
     const v = r.category + '|' + r.reason;
     return el('option', { value: v, selected: v === cur }, `${t(r.reason.replaceAll('_', ' '))} (${num(r.count)})`);
   }));
-  $('errors').replaceChildren(p.rows.length ? el('table', { class: 'left' },
-    el('thead', {}, el('tr', {}, [t('Type'), t('Reason'), t('Detail'), t('Hand'), t('File'), t('Line'), t('Text')].map((h) => el('th', {}, h)))),
-    el('tbody', {}, p.rows.map((r) => el('tr', {}, td(t(r.category)), td(t(r.reason.replaceAll('_', ' '))), td(r.detail), td(r.hand_id.split(':')[1] || '–'), td(r.file), td(r.line || '–', 1),
-      el('td', {}, r.snippet ? el('details', {}, el('summary', {}, t('Show')), el('pre', {}, r.snippet)) : '–'))))) : el('p', { class: 'note' }, t('Nothing skipped or failed for this selection.')));
+  if (p.rows.length) {
+    $('errors').replaceChildren(errorsTable(p.rows.map((r) => el('tr', {}, td(t(r.category)), td(t(r.reason.replaceAll('_', ' '))), td(r.detail), td(r.hand_id.split(':')[1] || '–'), td(r.file), td(r.line || '–', 1),
+      el('td', {}, r.snippet ? el('details', {}, el('summary', {}, t('Show')), el('pre', {}, r.snippet)) : '–')))));
+  } else Loading.rows($('errors'), errorsTable, [], 0, { text: t('Nothing skipped or failed for this selection.') });
+  if (!offset) Loading.remember({ errors: Math.min(p.rows.length, 20) });
   $('einfo').textContent = p.total ? t('{0}–{1} of {2}', num(offset + 1), num(offset + p.rows.length), num(p.total)) : '';
   $('eprev').disabled = !offset;
   $('enext').disabled = offset + p.rows.length >= p.total;
+  job.end();
 }
 $('erun').onchange = () => { $('ereason').value = ''; guard(loadErrors)(0); };
 $('ereason').onchange = () => guard(loadErrors)(0);
@@ -872,7 +898,7 @@ $('enext').onclick = () => guard(loadErrors)(S.errOff + 100);
 // is kept for this tab, in untranslated form.
 const stateForm = 3; // raise it when the kept form changes: an older one is ignored
 const errorFilters = ['erun', 'ereason', 'etext'];
-window.addEventListener('pagehide', () => { if (S.meta && !S.leaving) keepState(); }); // without meta it never got as far as showing anything
+window.addEventListener('pagehide', () => { if (S.meta && !S.draft && !S.leaving) keepState(); }); // a draft has nothing of its own
 function keepState() {
   const { base, tab, filters, compare, sides } = S;
   sessionStorage.setItem('state', JSON.stringify({
@@ -896,17 +922,74 @@ function takeState() {
 }
 async function reopen(h) {
   S.query = new URLSearchParams(h.query);
-  S.list = h.list;
   drawListHead();
   await page(h.offset, h.sel);
   go(h.step);
 }
-guard(async () => {
-  await loadLang();
-  await Stream.load();
-  const old = takeState();
-  await loadMeta();
-  screen = location.hash.split('/')[0];
-  await Promise.all([show(), old && old.hand && reopen(old.hand)]);
-  if (old) scrollTo(0, old.scroll);
-})();
+
+/* ---------- the first screen ---------- */
+// draft shows the forms and empty tables of the screen in the address before the
+// first answer. It knows the definitions (defs.js), the address, and what this tab
+// had open. It does not know yet whether stream mode is on, so it shows no nickname
+// and no date, asks for nothing and cannot be used. What follows starts afresh.
+function draft() {
+  const first = { ...S }, kept = JSON.parse(sessionStorage.getItem('state') || 'null'), old = kept?.form === stateForm ? kept : {};
+  const [, name, link] = location.hash.match(/^#([^/]*)\/?(.*)$/) || [];
+  const base = structuredClone(DEFS.base), stake = new URLSearchParams(link?.split('?')[1]).get('stake');
+  base.find((f) => f.key === 'stake').options = [{ value: 'all', label: 'Loading…' }, ...(stake ? [{ value: stake, label: 'Loading…' }] : [])];
+  homeCompare = Loading.seen.compare;
+  Object.assign(S, { draft: true, tab: old.tab || null, compare: old.compare ?? homeCompare, base: {}, filters: old.filters || {}, player: (S.player || /[?&]player=/.test(link)) && Loading.hidden('x'.repeat(10)) });
+  const labels = { types: ['reg', 'fish'], field: ['field', 'player'] }[S.compare] || (old.sides || everybody()).map((x) => x.label);
+  S.sides = labels.map((label, i) => ({ label, period: S.compare === 'time' ? ['quarter', 'month'][i] : 'all' }));
+  adopt({ ...DEFS, base, hands: 0, last_day: '', zoom_hands: 0 });
+  if (name === 'reports' && link) {
+    try {
+      const [filters, sub] = Findings.takeSub(S.meta.reports, link), [s] = Filters.parse(S.meta.reports, [...S.meta.base, S.people], filters, home());
+      if (sub) S.sub[s.report] = sub;
+      const plain = (p) => (/\.\./.test(p) ? 'all' : p); // dates
+      apply({ ...s, player: '', period: plain(s.period), period2: s.period2 && plain(s.period2) });
+    } catch { /* said when the link is really opened */ }
+  }
+  $('dbinfo').replaceChildren(el('span', { class: 'sk' }, Loading.hidden(t('{0} hands stored', num(Loading.seen.hands)))));
+  document.documentElement.classList.remove('early');
+  if (name === 'hands' && old.hand) {
+    S.list = {};
+    $('spottitle').textContent = $('spotfilters').textContent = '';
+    $('spottitle').append(el('span', { class: 'sk' }, Loading.hidden(old.hand.list.title.join(' · '))));
+    $('spotfilters').append(el('span', { class: 'sk' }, Loading.hidden('x'.repeat(40))));
+    Loading.begin('spots', $('spots'));
+    Loading.begin('hand', $('replay'));
+    Loading.list();
+    Loading.hand();
+  }
+  for (const id of ['screen-start', 'screen-reports', 'screen-hands']) $(id).inert = true;
+  show();
+  return () => {
+    for (const k of ['compare', 'player', 'sides', 'tab', 'list', 'meta']) S[k] = first[k];
+    Object.assign(S, { draft: false, base: {}, filters: {}, sub: {}, loaded: false });
+    for (const id of ['screen-start', 'screen-reports', 'screen-hands']) $(id).inert = false;
+  };
+}
+async function start() {
+  try {
+    await loadLang();
+    const begin = draft();
+    await Stream.load();
+    const first = await Promise.all([get('/api/meta'), get('/api/labels')]);
+    begin();
+    Stream.clean();
+    const old = takeState();
+    await loadMeta(first);
+    screen = location.hash.split('/')[0];
+    if (old?.hand) S.list = old.hand.list; // its frame is there already
+    const shown = guard(() => Promise.all([show(), old?.hand && reopen(old.hand)]))();
+    Loading.settle(); // what only the draft was waiting for
+    await shown;
+    if (old) scrollTo(0, old.scroll);
+  } catch (e) {
+    document.body.classList.add('stuck');
+    alertBox(e, () => location.reload());
+  }
+}
+// The preview prepares itself when the page is complete, and then this starts.
+document.addEventListener('DOMContentLoaded', start);

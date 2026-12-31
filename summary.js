@@ -49,10 +49,10 @@ const Summary = (() => {
   const VIEW = 'reportview';
   const full = () => (S.view || localStorage.getItem(VIEW)) === 'full';
   function redraw(focus) {
-    if (S.result?.tab !== S.tab || report().stats) return;
-    $('tables').replaceChildren(draw(S.result));
+    if (report().stats || !S.meta.hands && !S.draft) return;
+    drawResult(); // while the numbers are on their way, the frame of this table
     drawBar();
-    filterBar($('filters'), report().filters, S.filters[S.tab], report()); // names the opponent
+    filterBar($('filters'), report().filters, report()); // names the opponent
     if (focus) document.querySelector('.sheet ' + focus).focus();
   }
   function setSub(id) {
@@ -104,7 +104,7 @@ const Summary = (() => {
     return el('div', { class: 'sheet' },
       el('div', { class: 'views' },
         el('div', { class: 'seg', role: 'tablist', 'aria-label': t('Table'), onkeydown: keys }, r.tables.map(({ id, title }) => el('button', { role: 'tab', id: 'sub-' + id, 'aria-selected': String(id === now), 'aria-controls': 'subpanel', tabindex: id === now ? 0 : -1, onclick: () => setSub(id) }, about[id] ? about[id][0] : t(title)))),
-        el('div', { class: 'seg view', role: 'group', 'aria-label': t('View') }, [['summary', t('Summary')], ['full', t('Full table')]].map(([v, l]) => el('button', { 'aria-pressed': String((v === 'full') === full()), onclick: () => setView(v) }, l)))),
+        el('div', { class: 'seg view', role: 'group', 'aria-label': t('View') }, [['summary', t('Summary')], ['full', t('Full table')]].map(([v, l]) => el('button', { id: 'view-' + v, 'aria-pressed': String((v === 'full') === full()), onclick: () => setView(v) }, l)))),
       el('div', { role: 'tabpanel', id: 'subpanel', 'aria-labelledby': 'sub-' + now }, alone && el('p', { class: 'notice', role: 'status' }, alone), body));
   }
 

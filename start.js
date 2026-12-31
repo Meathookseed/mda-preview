@@ -39,8 +39,8 @@ const Start = (() => {
   };
 
   /* ---------- numbers and bars ---------- */
-  const ask = (tab, label, over) => get('/api/report?' + new URLSearchParams({ report: tab, label, ...(pair.field.includes(label) && { player: S.player }), ...defaults(S.meta.base), ...defaults(filtersOf(tab)), ...over }));
-  const askBoth = (tab, [left, right], over) => ask(tab, left, { ...over, ...(pair.field.includes(right) && { player: S.player }), versus: right });
+  const ask = (tab, label, over, opt) => get('/api/report?' + new URLSearchParams({ report: tab, label, ...(pair.field.includes(label) && { player: S.player }), ...defaults(S.meta.base), ...defaults(filtersOf(tab)), ...over }), opt);
+  const askBoth = (tab, [left, right], over, opt) => ask(tab, left, { ...over, ...(pair.field.includes(right) && { player: S.player }), versus: right }, opt);
   // pick reads one number of a report, with the names it has in the table.
   function pick(rep, id, row, col) {
     const tb = rep.tables.find((x) => x.id === id), d = tb.data.find((x) => x.key === row), k = tb.cols.findIndex((c) => c.key === col);
@@ -65,18 +65,21 @@ const Start = (() => {
     for (const w of who) if (known[w] < known.min) return t('Not enough known players yet. {0}: {1} of at least {2}. A player is known after {3} hands.', name[w], known[w], known.min, S.meta.players.min_hands);
     return few(numbers) ? t('Not enough spots yet: {0} of at least {1}.', num(Math.min(...numbers.map((c) => c.total))), S.meta.min_sample) : '';
   }
-  async function flopCard(known) {
+  // Each card is asked for by one function and drawn by another, which also draws
+  // its empty frame from made-up reports (RPT-10).
+  const FLOP = { pot: 'SRP', matchup: 'ip' };
+  const askFlop = () => askBoth('flop_cbet', pair.types, FLOP), askRiver = () => ask('river', 'reg', {});
+  function flopCard(reps, known) {
     const title = t('Flop c-bet sizes: regs and fish'), text = t('How often the preflop raiser picks a small and a big c-bet. Single raised pots, in position.');
-    const over = { pot: 'SRP', matchup: 'ip' }, reps = await askBoth('flop_cbet', pair.types, over);
     const groups = ['1', '4'].map((col) => { const [a, b] = reps.map((r) => pick(r, 'cbet', 'all', col)); return [t('Bet {0} of the pot', t(a.col)), [[t('Regs'), a], [t('Fish'), b, true]]]; });
-    const why = missing(known, pair.types, groups[0][1].map(([, c]) => c));
+    const why = known && missing(known, pair.types, groups[0][1].map(([, c]) => c));
     if (why) return { title, why };
-    return card(title, text, bars(groups), el('p', { class: 'note' }, spots(groups[0][1])), links(link(t('Open Flop table'), view('flop_cbet', 'types', over), columns('cbet', ['1', '4']))));
+    return card(title, text, bars(groups), el('p', { class: 'note' }, spots(groups[0][1])), links(link(t('Open Flop table'), view('flop_cbet', 'types', FLOP), columns('cbet', ['1', '4']))));
   }
-  async function riverCard(known) {
-    const title = t('River: overbet and deep all-in'), reg = await ask('river', 'reg', {}), keys = ['5', '100d'];
+  function riverCard(reg, known) {
+    const title = t('River: overbet and deep all-in'), keys = ['5', '100d'];
     const groups = ['air', 'straight_flush_plus'].map((col) => { const two = keys.map((row) => pick(reg, 'shown', row, col)); return [t(two[0].col), two.map((c, i) => [t(c.row), c, i > 0])]; });
-    const why = missing(known, ['reg'], groups[0][1].map(([, c]) => c));
+    const why = known && missing(known, ['reg'], groups[0][1].map(([, c]) => c));
     if (why) return { title, why };
     return card(title, t('What regs show down after a big river bet that was called: a bet over the pot against a deep all-in.'), bars(groups), el('p', { class: 'note' }, spots(groups[0][1])),
       links(link(t('Open River table'), view('river', 'types', {}), rows('shown', keys))));
@@ -114,9 +117,9 @@ const Start = (() => {
   const SURE = 4.06, SHOWN = 3;
   // gaps ranks cells by the part of the difference that is certain, and takes
   // the best one of every report, so that they are about different situations.
-  async function gaps() {
+  async function gaps(opt) {
     const found = await Promise.all(S.meta.reports.filter((r) => !r.stats).map(async (r) => {
-      const [own, field] = await askBoth(r.id, ['player', 'field'], {});
+      const [own, field] = await askBoth(r.id, ['player', 'field'], {}, opt);
       let best = null;
       own.tables.forEach((tb, i) => {
         if (tb.id === 'evidence') return; // says where cards come from, not how somebody plays
@@ -134,16 +137,12 @@ const Start = (() => {
     }));
     return found.filter(Boolean).sort((a, b) => b.sure - a.sure).slice(0, SHOWN);
   }
-  async function playerCard() {
+  // playerCard draws the third card: list are the differences, null before a
+  // nickname is chosen.
+  function playerCard(list) {
     const nick = el('label', { class: 'nick' }, t('Nickname') + ' ', nickBox(draw));
-    if (!S.player) return card(t('One player against the field'), t('Enter a nickname to see where this player differs most from everybody else.'), nick);
+    if (!list) return card(t('One player against the field'), t('Enter a nickname to see where this player differs most from everybody else.'), nick);
     const title = t('{0} against the field', playerName(S.player));
-    let list;
-    try {
-      list = await gaps();
-    } catch (e) {
-      return card(title, t(e.message), nick);
-    }
     if (!list.length) return card(title, t('No difference yet that chance would not explain. It takes more hands of this player.'), nick);
     const at = (g) => () => { const td = trs(g.table.id)[g.table.data.indexOf(g.row)].querySelectorAll('td'), k = g.table.cols.indexOf(g.col); return [2, 3, 4].map((x) => td[x + 3 * k]); };
     const shown = list.map((g) => {
@@ -162,14 +161,57 @@ const Start = (() => {
     S.loaded = false; // the table behind "Back to the report" is loaded there
     const col = g.own.hits ? g.col : null;
     await openSpots({ table: g.table.id, row: g.row.key, col: col ? col.key : '' }, [g.table.title, g.row.label, col && col.label].filter(Boolean), 1);
-    const known = S.spots.spots.findIndex((s) => s.hole);
+    const known = S.spots ? S.spots.spots.findIndex((s) => s.hole) : 0;
     if (known > 0) await select(known);
+  }
+
+  /* ---------- the empty frames ---------- */
+  const NUMBERS = '.bar b, .bars .note, article > .note';
+  // empty turns a card with made-up numbers into its frame. why is a note, if there
+  // will be no numbers.
+  function empty(box, why) {
+    if (why) box.querySelectorAll('.bars .note, .bars a, article > .note').forEach((x) => x.remove());
+    Loading.frame(box, NUMBERS, why);
+    for (const x of box.querySelectorAll('.bars, .links')) x.inert = true;
+    if (why) box.querySelector('.bars').before(Loading.note(why));
+    return box;
+  }
+  const fake = (id) => { const r = DEFS.reports.find((x) => x.id === id); return [0, 1].map((side) => ({ tables: r.tables.map((tb) => Loading.table(tb, side)) })); };
+  const flopFrame = (why) => empty(flopCard(fake('flop_cbet')), why), riverFrame = (why) => empty(riverCard(fake('river')[0]), why);
+  function playerFrame(why) {
+    if (!S.player) return playerCard(null);
+    const list = [['flop_cbet', 'cbet', 'all', 'check'], ['preflop', 'spots', 'opener_vs_3bet', 'fold'], ['turn', 'delayed', 'all', '2']].map(([tab, id, row, col]) => {
+      const [own, field] = fake(tab).map((r) => r.tables.find((x) => x.id === id)), at = own.data.findIndex((x) => x.key === row), k = own.cols.findIndex((x) => x.key === col);
+      return { tab, table: own, row: own.data[at], col: own.cols[k], own: own.data[at].cells[k], field: field.data[at].cells[k] };
+    });
+    const box = playerCard(list);
+    if (why) [...box.querySelectorAll('.bars')].slice(1).forEach((x) => x.remove());
+    Loading.blank(...box.querySelectorAll('h3'), ...(S.draft ? [box.querySelector('h2')] : []));
+    return empty(box, why);
   }
 
   /* ---------- the screen ---------- */
   let drawnFor = '', playerFor = '', run = 0, quick = null;
+  // page is the whole screen without the numbers, which can be drawn at once.
+  function page(n) {
+    const f = S.meta.base.find((x) => x.key === 'speed'), kind = f.default !== 'all' ? f.default : { 0: 'regular', [n]: 'zoom' }[S.meta.zoom_hands] || 'all'; // the kinds of tables that are really there
+    const pill = (text, href, more = '') => el('a', { href: S.draft ? '#start' : href, class: 'pill' + more }, text), slots = [flopFrame(), riverFrame(), playerFrame()];
+    const title = el('h1', {}, [t('{0} hands', n >= 1e6 ? t('{0}M', (n / 1e6).toFixed(2)) : num(n)), t(f.options.find((o) => o.value === kind).label), t('{0} players', '3–6')].join(' · '));
+    if (S.draft) Loading.blank(title);
+    $('screen-start').replaceChildren(title,
+      el('p', { class: 'lead' }, t('Examples from the tables under Reports. Everything is computed on this computer, from your own hands.')),
+      el('div', { class: 'pills' }, [homeCompare === 'types' && pill(t('Compare regs and fish'), linkOf(view('flop_cbet', 'types', {}))), S.player && pill(t('Inspect {0}', playerName(S.player)), linkOf(view('flop_cbet', 'field', {})), ' inspect'), pill(t('Open full tables'), '#reports')]),
+      el('div', { class: 'cards' }, slots),
+      el('p', { class: 'note' }, t('These are only examples.') + ' ', el('a', { href: '#reports' }, t('See the full breakdown under Reports')), '.'));
+    return slots;
+  }
   async function draw() {
     const box = $('screen-start'), n = S.meta.hands;
+    if (S.draft) {
+      if (Loading.seen.hands) page(Loading.seen.hands);
+      Loading.begin('start', box);
+      return;
+    }
     if (drawnFor !== n + lang) {
       drawnFor = n + lang;
       playerFor = '';
@@ -177,34 +219,53 @@ const Start = (() => {
         box.replaceChildren(welcome());
         return;
       }
-      // The kinds of tables that are really there.
-      const f = S.meta.base.find((x) => x.key === 'speed'), kind = f.default !== 'all' ? f.default : { 0: 'regular', [n]: 'zoom' }[S.meta.zoom_hands] || 'all';
-      const wait = () => el('article', { class: 'busy' }, el('p', {}, t('Counting…')));
-      const slots = [wait(), wait(), wait()];
-      box.replaceChildren(
-        el('h1', {}, [t('{0} hands', n >= 1e6 ? t('{0}M', (n / 1e6).toFixed(2)) : num(n)), t(f.options.find((o) => o.value === kind).label), t('{0} players', '3–6')].join(' · ')),
-        el('p', { class: 'lead' }, t('Examples from the tables under Reports. Everything is computed on this computer, from your own hands.')),
-        el('div', { class: 'pills' }),
-        el('div', { class: 'cards' }, slots),
-        el('p', { class: 'note' }, t('These are only examples.') + ' ', el('a', { href: '#reports' }, t('See the full breakdown under Reports')), '.'));
-      const known = get('/api/labels');
+      const slots = page(n), known = get('/api/labels');
+      known.catch(() => {}); // the cards say it
+      const again = () => { drawnFor = ''; guard(draw)(); };
+      // made is a card, or {why} if it needs more hands, or null: other bet sizes in the settings.
+      const make = async (ask, draw, frame) => {
+        let rep, who;
+        try {
+          [rep, who] = await Promise.all([ask(), known]);
+        } catch (e) {
+          return frame(Loading.failure(e, again));
+        }
+        try { return draw(rep, who); } catch { return null; }
+      };
       // The player card takes the most work: it waits, or all three would be late.
-      quick = Promise.all([flopCard, riverCard].map((f) => known.then(f).catch(() => null))).then(async (made) => { // null: other bet sizes in the settings
+      const job = Loading.begin('examples', box.querySelector('.cards'));
+      quick = Promise.all([make(askFlop, flopCard, flopFrame), make(askRiver, riverCard, riverFrame)]).then(async (made) => {
         const waiting = made.filter((x) => x && x.why), ready = made.filter((x) => x && !x.why);
-        if (waiting.length) ready.push(await soFar(waiting));
+        if (waiting.length) ready.push(await soFar(waiting).catch((e) => flopFrame(Loading.failure(e, again))));
         slots[1].remove();
         slots[0].replaceWith(...ready);
+        job.end();
       });
+    } else if (playerFor !== S.player + '|') { // another player
+      const pill = box.querySelector('.inspect'), href = S.player && linkOf(view('flop_cbet', 'field', {}));
+      if (pill && S.player) pill.replaceWith(el('a', { href, class: 'pill inspect' }, t('Inspect {0}', playerName(S.player))));
+      else if (pill) pill.remove();
+      else if (S.player) box.querySelector('.pills').lastChild.before(el('a', { href, class: 'pill inspect' }, t('Inspect {0}', playerName(S.player))));
     }
     if (!n || playerFor === S.player + '|') return;
     playerFor = S.player + '|';
-    const mine = ++run, pill = (text, href) => el('a', { href, class: 'pill' }, text);
-    box.querySelector('.pills').replaceChildren(...[homeCompare === 'types' && pill(t('Compare regs and fish'), linkOf(view('flop_cbet', 'types', {}))), S.player && pill(t('Inspect {0}', playerName(S.player)), linkOf(view('flop_cbet', 'field', {}))), pill(t('Open full tables'), '#reports')].filter(Boolean));
-    const slot = box.querySelector('.cards').lastElementChild;
-    slot.classList.add('busy');
-    await quick;
-    const made = await playerCard();
-    if (mine === run) box.querySelector('.cards').lastElementChild.replaceWith(made);
+    const mine = ++run, last = () => box.querySelector('.cards').lastElementChild, job = Loading.begin('start', last());
+    // The card before stays until the new one is there.
+    const put = (made) => {
+      const typing = last().contains(document.activeElement);
+      last().replaceWith(made);
+      if (typing) made.querySelector('.nick :is(input, select)')?.focus({ preventScroll: true });
+    };
+    let made;
+    try {
+      if (S.player) await quick;
+      made = playerCard(S.player ? await gaps({ signal: job.signal }) : null);
+    } catch (e) {
+      made = playerFrame(Loading.failure(e, () => { playerFor = ''; guard(draw)(); }));
+    }
+    if (mine !== run) return;
+    put(made);
+    job.end();
   }
   return { draw, arrived };
 })();

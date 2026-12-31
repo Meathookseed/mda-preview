@@ -7,7 +7,9 @@
   const ready = new Promise((r) => document.addEventListener('DOMContentLoaded', r));
   const load = {};
   const realFetch = window.fetch.bind(window);
-  const file = (name) => (load[name] = load[name] || realFetch('./data/' + name + '.json').then((r) => { if (!r.ok) throw new Error(name); return r.json(); }));
+  // A file that could not be loaded is asked for again by "Try again".
+  const file = (name) => (load[name] = load[name] || realFetch('./data/' + name + '.json').then((r) => { if (!r.ok) throw new Error(r.statusText || 'Not found'); return r.json(); })
+    .catch((e) => { delete load[name]; throw e; }));
   const answer = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'Content-Type': 'application/json' } });
   const no = () => answer({ error: 'This selection is not part of the preview' }, 404);
 
@@ -119,6 +121,11 @@
   window.fetch = async (url, opt) => {
     const s = String(url);
     if (!s.startsWith('/api/')) return realFetch(url, opt);
+    const r = await reply(s, opt);
+    opt?.signal?.throwIfAborted(); // the files stay for the next time
+    return r;
+  };
+  async function reply(s, opt) {
     await ready;
     const u = new URL(s, location.origin), q = u.searchParams;
     switch (u.pathname) {
@@ -151,7 +158,7 @@
       }
     }
     return no();
-  };
+  }
 
   // First visit: English, big blinds, and regs against fish.
   localStorage.setItem('player', shownPlayer());
@@ -206,7 +213,7 @@
       const nick = document.querySelector('#nick input, #nick select');
       if (nick) lock(nick, true, 'Fixed in preview');
     }
-    for (const id of ['base', 'who', 'filters', 'nick']) new MutationObserver(limits).observe(document.getElementById(id), { childList: true });
+    for (const id of ['base', 'who', 'filters', 'nick']) new MutationObserver(limits).observe(document.getElementById(id), { childList: true, subtree: true }); // options change in place
 
     // Above the cards: stream mode, to try with one click.
     const tryStream = () => {
@@ -222,7 +229,7 @@
     const start = document.getElementById('screen-start');
     // The player of the examples is nobody a visitor could know.
     const samplePlayer = () => {
-      const pill = start.querySelector('.pills a[href*="compare=field"]');
+      const pill = start.querySelector('.inspect');
       if (!pill || pill.querySelector('small')) return;
       pill.title = t('A made-up nickname: one player of the sample hands, compared with everybody else.');
       pill.append(' ', el('small', {}, t('sample player')));
@@ -243,7 +250,11 @@
     const open = openSpots;
     openSpots = async (cell, title, side) => {
       const row = clicked;
-      if (await samples(params(cell, side))) return open(cell, title, side);
+      const job = Loading.begin('sample', $('tables'));
+      let there;
+      try { there = await samples(params(cell, side)); } finally { job.end(); }
+      if (!job.signal.aborted && there) return open(cell, title, side);
+      if (job.signal.aborted) return;
       const text = t("Sample hands for this cell aren't included in the static preview — the desktop app opens every matching hand.");
       if (row?.matches('.finding')) row.append(el('p', { class: 'no-hands', role: 'status' }, text));
       else if (row) row.after(el('tr', { class: 'no-hands' }, el('td', { colspan: 40, role: 'status' }, el('span', {}, text))));
