@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpotCheck — Local MDA &amp; Replayer</title>
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://meathookseed.github.io/mda-preview/">
+<meta property="og:title" content="SpotCheck — Local MDA &amp; Replayer">
+<meta property="og:description" content="See how regs, fish and one player really play 6-max No-Limit Hold’em: reports, side-by-side comparisons and a hand replayer. Runs offline on your own hands. Interactive preview on anonymized sample data.">
+<meta property="og:image" content="https://meathookseed.github.io/mda-preview/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Start screen of SpotCheck with three example charts">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="description" content="See how regs, fish and one player really play 6-max No-Limit Hold’em: reports, side-by-side comparisons and a hand replayer. Runs offline on your own hands. Interactive preview on anonymized sample data.">
+<link rel="icon" href="./icon.svg">
+<link rel="stylesheet" href="./app.css">
+<link rel="stylesheet" href="./preview.css">
+</head>
+<body>
+<div id="preview"><span>Interactive read-only preview on anonymized NL10–NL50 sample data with made-up nicknames — the desktop app runs 100% locally on your own hand histories (no cloud, no telemetry, no PostgreSQL).</span></div>
+<header>
+  <span class="brand">SpotCheck <small>— Local MDA &amp; Replayer</small></span>
+  <nav id="nav" aria-label="Screens">
+    <a href="#start">Start</a>
+    <a href="#reports">Reports</a>
+    <a href="#hands">Hand review</a>
+    <a href="#ingest">Import &amp; errors</a>
+  </nav>
+  <button id="stream" popovertarget="streambox" aria-haspopup="dialog" aria-expanded="false" aria-pressed="false">Stream mode</button>
+  <span class="side"><span id="dbinfo"></span><select id="lang" aria-label="Language"><option value="en">English</option><option value="ru">Русский</option></select></span>
+</header>
+<div id="alert" role="alert" hidden></div>
+<div id="streambox" popover role="dialog" aria-labelledby="streamtitle"></div>
+<main>
+  <section id="screen-start" hidden></section>
+  <section id="screen-reports" hidden>
+    <div id="tabs" role="tablist"></div>
+    <p id="scope"></p>
+    <div id="bar"><span id="switch" role="group" aria-label="Compare"></span><button id="toggle" aria-controls="drawer"></button><span id="active"></span><button id="reset" title="Sets the filters of all tabs back and ends a comparison">Reset</button><span id="nick"></span></div>
+    <div id="drawer" hidden>
+      <div id="base" class="filters"></div>
+      <div id="who" class="filters"></div>
+      <div id="filters" class="filters"></div>
+    </div>
+    <datalist id="nicks"></datalist>
+    <div id="help"><p id="legend"></p><details id="about"><summary>About data &amp; stats</summary><p id="context" class="note"></p><ul id="rules" class="note"></ul></details></div>
+    <div id="tables"></div>
+  </section>
+  <section id="screen-hands" hidden>
+    <div id="nospots" class="empty"><p>Pick a number in a report to list the hands behind it.</p><a href="#reports">Go to reports</a></div>
+    <div id="review" hidden>
+      <aside>
+        <div class="listbar"><a id="backlink" href="#reports">← Back to the report</a><button id="export" aria-haspopup="dialog" aria-expanded="false" title="Saves the hands of this list as a text file">Export .txt</button></div>
+        <p id="exportdone" class="note" role="status"></p>
+        <h2 id="spottitle"></h2>
+        <p id="spotfilters" class="note"></p>
+        <div id="spots"></div>
+        <div class="pager"><button id="pprev">Previous</button><span id="pinfo"></span><button id="pnext">Next</button></div>
+      </aside>
+      <article id="replay">
+        <div id="handhead"></div>
+        <div id="felt"></div>
+        <div id="controls">
+          <button id="first" title="Home">First</button>
+          <button id="back" title="Left arrow">Back</button>
+          <button id="tokey" title="K">Key action</button>
+          <button id="fwd" title="Right arrow">Next</button>
+          <button id="last" title="End">Last</button>
+          <label class="note">Amounts <select id="unit"><option value="money">money</option><option value="bb">big blinds</option></select></label>
+          <span class="note">← → step, K key action, ↑ ↓ change hand</span>
+        </div>
+        <ol id="log"></ol>
+        <details id="rawbox"><summary>Hand history text</summary>
+          <div id="rawbar"><span id="rawmode" class="seg" role="group" aria-label="Names in the text"><button data-mode="anonymized" aria-pressed="true" title="Other names, hand number, table and date; no chat">Anonymized</button><button data-mode="original" aria-pressed="false" title="As your poker room wrote it">Original</button></span><button id="copy">Copy</button><button id="download">Download .txt</button><span id="rawsaid" class="note" role="status"></span></div>
+          <pre id="raw"></pre></details>
+      </article>
+    </div>
+  </section>
+  <section id="screen-ingest" hidden>
+    <div id="importhidden" class="empty" hidden><p>Hidden in stream mode to avoid exposing file paths or hand details.</p></div>
+    <div id="importbody">
+    <h2>Import PokerStars .txt files</h2>
+    <div class="row">
+      <button id="pickfiles" class="primary">Choose files…</button>
+      <button id="pickfolder" class="primary">Choose folder…</button>
+      <button id="cancel" hidden>Cancel import</button>
+      <input id="files" type="file" accept=".txt" multiple hidden>
+      <input id="folder" type="file" webkitdirectory hidden>
+    </div>
+    <p class="note">The browser may call this an upload. The files only go to this app on your computer, and the copy is deleted after the import.</p>
+    <details id="bypath">
+      <summary>Enter a path instead (faster for very large folders)</summary>
+      <form id="importform">
+        <label for="path">File or folder on the computer that runs the app</label>
+        <div class="row"><input id="path" type="text" autocomplete="off" spellcheck="false" placeholder="/home/me/hands"><button id="go">Import</button></div>
+      </form>
+    </details>
+    <div id="progress" hidden><progress id="pbar"></progress><p id="ptext"></p></div>
+    <h2>Import history</h2>
+    <div id="runs" class="scroll"></div>
+    <h2>Skipped and failed hands</h2>
+    <div class="filters">
+      <label>Import<select id="erun"></select></label>
+      <label>Reason<select id="ereason"></select></label>
+      <label>File or hand ID contains<input id="etext" type="text" autocomplete="off" spellcheck="false"></label>
+    </div>
+    <div id="errors" class="scroll"></div>
+    <div class="pager"><button id="eprev">Previous</button><span id="einfo"></span><button id="enext">Next</button></div>
+    <h2>Database</h2>
+    <p class="note">Deletes all hands, the import history and the error log from this app. Your hand history files stay where they are.</p>
+    <button id="clear" class="danger">Delete all data…</button>
+    </div>
+  </section>
+</main>
+<dialog id="exportbox" aria-labelledby="exporttitle">
+  <form method="dialog">
+    <h2 id="exporttitle">Export hand histories</h2>
+    <p id="exportlist" class="note"></p>
+    <fieldset id="exportmode">
+      <legend>Names in the text</legend>
+      <label><input type="radio" name="exportmode" value="anonymized" checked> <span><b>Anonymized</b> <small>Players become Player1 to Player6. Hand numbers, tables and dates are replaced, chat is left out.</small></span></label>
+      <label><input type="radio" name="exportmode" value="original"> <span><b>Original</b> <small>With real nicknames and chat. Only for your own use.</small></span></label>
+    </fieldset>
+    <label class="field">Hands <select id="exportscope"></select></label>
+    <p class="note">In the order of the list, highest hand number first. A hand that is listed several times is saved once.</p>
+    <p id="exportsaid" role="alert"></p>
+    <div class="row"><button type="button" id="exportcancel">Cancel</button><button id="exportgo" class="primary">Download .txt</button></div>
+  </form>
+</dialog>
+<script src="./preview-data.js"></script>
+<script src="./preview.js"></script>
+<script src="./filter.js"></script>
+<script src="./findings.js"></script>
+<script src="./summary.js"></script>
+<script src="./start.js"></script>
+<script src="./stream.js"></script>
+<script src="./export.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

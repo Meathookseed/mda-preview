@@ -1,0 +1,29 @@
+/* Only for the static preview; the app itself does not load this file. */
+#preview { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 18px; padding: 7px 20px; background: var(--accent); color: var(--accent-ink); font-size: 13px; text-align: center; }
+#nav a[aria-disabled=true] { opacity: .5; cursor: not-allowed; }
+/* fixed filters: grey, but as readable as the notes */
+.fixed select, .fixed input { opacity: 1; color: var(--soft); -webkit-text-fill-color: var(--soft); background: none; border-style: dashed; cursor: not-allowed; }
+.legend { margin: 0 0 4px; font-size: 13px; color: var(--soft); }
+tr.no-hands td { white-space: normal; text-align: left !important; background: var(--mark); padding: 8px 12px !important; }
+tr.no-hands span { position: sticky; left: 12px; }
+#raw { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
+@media (min-width: 961px) {
+  #replay, aside { height: calc(100vh - 75px - var(--banner, 34px)); }
+}
+/* The first table should fit a 1440 x 900 window below the banner. */
+#tables h2 { margin-top: 12px; }
+#tables .note, #context { margin-bottom: 6px; }
+.cmp td.cell button { padding-top: 7px; padding-bottom: 7px; }
+.cmp th, .cmp td { padding-top: 4px; padding-bottom: 4px; }
+/* the comparison that is not part of the preview */
+#switch [data-kind=time], .cards .nick { display: none; }
+/* contact line under the cards of Start */
+.offer { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.offer p { margin: 0 0 4px; max-width: 1000px; }
+#rawmode button:disabled, #exportmode label:has(input:disabled) { opacity: .55; cursor: default; }
+/* stream mode, to be seen at once */
+#stream:not(.live) { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.trystream { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 0 0 16px; padding: 10px 14px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; background: var(--panel); }
+.trystream p { margin: 0; }
+.trystream.on b { color: var(--accent); }
+.trystream button { flex: none; }
