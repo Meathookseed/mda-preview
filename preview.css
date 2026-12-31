@@ -27,3 +27,5 @@ tr.no-hands span { position: sticky; left: 12px; }
 .trystream p { margin: 0; }
 .trystream.on b { color: var(--accent); }
 .trystream button { flex: none; }
+/* the hint that the example player is made up */
+.pills small { color: var(--soft); }

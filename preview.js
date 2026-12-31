@@ -220,13 +220,21 @@
 
     // Below the cards: what the program covers, and how to reach its author.
     const start = document.getElementById('screen-start');
+    // The player of the examples is nobody a visitor could know.
+    const samplePlayer = () => {
+      const pill = start.querySelector('.pills a[href*="compare=field"]');
+      if (!pill || pill.querySelector('small')) return;
+      pill.title = t('A made-up nickname: one player of the sample hands, compared with everybody else.');
+      pill.append(' ', el('small', {}, t('sample player')));
+    };
     new MutationObserver(() => {
       tryStream();
+      samplePlayer();
       if (!start.querySelector('.cards') || start.querySelector('.offer')) return;
       const links = P.contact.flatMap((c, i) => [i ? ', ' : '', c.url ? el('a', { href: c.url, target: '_blank', rel: 'noopener' }, c.name) : el('b', {}, c.name)]).filter(Boolean);
       start.append(el('div', { class: 'offer' },
         el('p', {}, t('Want this run on your own hands, or for another poker room? Write to me:') + ' ', links, '.'),
-        el('p', { class: 'note' }, t('Covers PokerStars 6-max No-Limit Hold’em cash games. The desktop app runs offline on Windows, macOS on request. Not supported yet: GGPoker, ACR, Winamax and team rosters. Tell me which one you need.'))));
+        el('p', { class: 'note' }, t('Covers PokerStars 6-max No-Limit Hold’em cash games. Runs on Windows, macOS on request. Not supported yet: GGPoker, ACR, Winamax and team rosters. Tell me which one you need.'))));
     }).observe(start, { childList: true });
 
     // Every cell has sample hands. If one is ever missing, it says so below its row.

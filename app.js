@@ -186,6 +186,10 @@ function fillFilters() {
 let homeCompare = ''; // what Reports opens with: regs and fish, once enough of them are known
 const untouched = () => S.compare === homeCompare && (S.compare || S.sides[0].label === 'all') && S.sides[0].period === 'all' && S.meta.base.every((f) => S.base[f.key] === f.default)
   && S.meta.reports.every((r) => r.filters.every((f) => S.filters[r.id][f.key] === f.default));
+// filtered: a filter that counts here differs from its default. Whom to compare is
+// chosen beside the filters and is none.
+const filtered = () => S.compare === 'own' || S.meta.base.some((f) => S.base[f.key] !== f.default) || report().filters.some((f) => S.filters[S.tab][f.key] !== f.default)
+  || S.compare !== 'time' && S.sides[0].period !== 'all' || ['', 'time'].includes(S.compare) && S.sides[0].label !== 'all';
 function resetFilters(kind = homeCompare) {
   Object.assign(S, { base: {}, filters: {}, compare: '', sides: everybody() });
   fillFilters();
@@ -352,10 +356,10 @@ function drawBar() {
   $('drawer').hidden = localStorage.getItem('filters') !== 'open';
   $('toggle').textContent = t('Filters') + ($('drawer').hidden ? ' ▾' : ' ▴');
   $('toggle').setAttribute('aria-expanded', String(!$('drawer').hidden));
-  $('reset').disabled = untouched();
+  $('reset').disabled = !filtered();
   $('rules').replaceChildren(...(report().about || []).map((x) => el('li', {}, t(x))));
-  $('legend').textContent = report().stats ? t('Totals over all hands. To see hands behind a number, open one of the other tables.') : !Summary.full() ? ''
-    : S.compare ? t('Click any number to open its hands. Strong highlight: Δ of {0} pp or more. Coloured text: a smaller Δ that chance does not explain. Grey: not significant.', Findings.STRONG_DELTA_PP) : t('Click any number to open its hands.');
+  $('legend').textContent = report().stats ? t('Totals over all hands. To see hands behind a number, open one of the other tables.') + (S.compare ? ' ' + t('A coloured Δ has the colour of the group with the higher number. Grey: not significant.') : '') : !Summary.full() ? ''
+    : S.compare ? t('Click any number to open its hands. Δ has the colour of the group with the higher number: a badge from {0} pp, coloured text if smaller. Grey: not significant.', Findings.STRONG_DELTA_PP) : t('Click any number to open its hands.');
 }
 $('toggle').onclick = () => { localStorage.setItem('filters', $('drawer').hidden ? 'open' : ''); drawBar(); };
 $('reset').onclick = () => resetFilters();
@@ -401,7 +405,7 @@ async function loadReport() {
     }
     if (have[0] && have[1]) {
       const [a, b] = S.sides.map(sideName);
-      $('context').textContent = t('Numbers are percentages. Δ is {0} minus {1}: green is higher, red is lower, neither means better. A bold, coloured Δ is larger than chance alone would explain (95%); only cells with {2}+ spots on both sides are tested, the others stay grey and italic. Among this many cells about one in twenty is marked by chance; key findings pass a stricter test. Left out: {3}. {4} ms', b, a, S.meta.min_sample, r.excluded.map((x) => t(x)).join(', '), Math.round(Math.max(r.ms, right.ms)));
+      $('context').textContent = t('Numbers are percentages. Δ is {0} minus {1}: its colour is that of the group with the higher number, which does not mean better. A bold, coloured Δ is larger than chance alone would explain (95%); only cells with {2}+ spots on both sides are tested, the others stay grey and italic. Among this many cells about one in twenty is marked by chance; key findings pass a stricter test. Left out: {3}. {4} ms', b, a, S.meta.min_sample, r.excluded.map((x) => t(x)).join(', '), Math.round(Math.max(r.ms, right.ms)));
       $('tables').replaceChildren(r.stats ? drawStats(r, right, [a, b]) : Summary.draw(S.result));
       Start.arrived();
       return;
@@ -424,18 +428,19 @@ const openCell = (tb, row, col, side) => guard(() => openSpots({ table: tb.id, r
 const tableBox = (tb, head, rows, cls) => el('div', { 'data-table': tb.id }, el('h2', {}, t(tb.title)), el('p', { class: 'note' }, [tb.note, tb.raise_note].filter(Boolean).map((x) => t(x)).join(' ')),
   el('div', { class: 'scroll' }, el('table', { class: cls || '' }, el('thead', {}, head), el('tbody', {}, rows))));
 const signed = (x) => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(1);
-// deltaCell shows a difference. sure: larger than chance alone would explain. One
-// that is 0.0 on screen has no direction and so no colour.
-const deltaCell = (x, sure, weak, shown = signed(x)) => el('td', weak ? { class: 'delta weak' } : { class: 'delta' + (sure && x ? ' sure ' + (x < 0 ? 'down' : 'up') : ''), vars: { '--w': (0.14 + Math.min(Math.abs(x), 20) / 20 * 0.3).toFixed(2) } }, shown);
+// narrow is a name for the small columns of a full table.
+const narrow = (name) => (name === t('Regs') && words['Regs|narrow']) || name;
 const noDelta = () => el('td', { class: 'delta' }, '–');
 const { certain, apart } = Findings;
 // minus says what a Δ subtracts from what.
 const minus = (who) => `${who[1]} − ${who[0]}`;
+// delta shows a difference in the colour of the group with the higher number
+// (RPT-07): a badge if it is strong, text if it is certain but small. One that is
+// 0.0 on screen has no direction and so no colour.
 function delta(a, b, x, sure = certain(a, b)) {
   if (!a.total || !b.total) return noDelta();
-  const weak = a.low || b.low, td = deltaCell(x, sure, weak);
-  if (Findings.tier(x, sure, weak) === 'mild') td.className = 'delta mild ' + (x < 0 ? 'down' : 'up');
-  return td;
+  const tier = Findings.tier(x, sure, a.low || b.low), cls = { strong: 'more', mild: 'mild' }[tier];
+  return el('td', { class: tier === 'weak' ? 'delta weak' : 'delta' }, cls ? el('span', { class: cls + (x > 0 ? ' second' : '') }, signed(x)) : signed(x));
 }
 
 // drawStats is the Overview (BR-20): one group, or two with their difference.
@@ -462,18 +467,18 @@ function drawStats(a, b, names) {
   const cell = (s) => el('td', { class: s.low ? 'low' : '', title: hint(s) }, el('b', {}, right && s.kind === 'count' ? short(s.value) : value(s)), !(right && s.kind === 'count') && size(s, brief) && el('small', { class: { bb100: 'margin', count: 'wrap' }[s.kind] }, size(s, brief)),
     s.kind === 'count' && spans.length > 1 && el('small', { class: 'wrap' }, span(s)), !right && kinds(s));
   const gap = (x, y) => {
-    if (['count', 'who', 'rake'].includes(x.kind) || x.value == null || y.value == null) return '';
+    if (['count', 'who'].includes(x.kind) || x.value == null || y.value == null) return '';
     const d = +y.value.toFixed(digitsOf(x)) - +x.value.toFixed(digitsOf(x)), weak = x.low || y.low;
     // AF is compared as the share of bets and raises: a / (a + calls).
     const share = (s) => ({ hits: s.hits, total: s.hits + s.total, deff: s.deff });
     const sure = x.kind === 'pct' ? certain(x, y) : x.kind === 'bb100' ? x.margin && y.margin && Math.abs(d) > Math.hypot(x.margin, y.margin) : x.kind === 'ratio' && certain(share(x), share(y));
-    const c = deltaCell(d, sure, weak, x.kind === 'ratio' ? (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d).toFixed(2) : signed(d));
-    return el('span', { class: c.className, vars: { '--w': c.style.getPropertyValue('--w') } }, c.textContent); // a badge, not a full cell
+    // The badge of the findings (RPT-07): the colour of the group with the higher number.
+    return el('span', { class: weak ? 'delta weak' : sure && d ? 'more' + (d > 0 ? ' second' : '') : 'delta', title: minus(names) }, x.kind === 'ratio' ? (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d).toFixed(2) : signed(d));
   };
   // "WTSD (went to showdown)" becomes a name with an explanation below.
   const split = (s) => { const [, x, y, z] = t(s.label).match(/^(.+?)(?: \((.+)\)|, (.+))?$/); return [x, y || z]; };
   const name = (s) => { const [x, y] = split(s), more = s.kind === 'count' && spans.length === 1 ? spans[0] : y; return el('th', { scope: 'row' }, x, more && el('small', {}, more)); };
-  const heads = () => names.map((n) => el('th', { class: 'name', title: n }, n));
+  const heads = (as = (n) => n) => names.map((n, i) => el('th', { class: i ? 'name group second' : 'name group', title: n, 'aria-label': n }, as(n)));
   const card = ([title, keys]) => el('article', {}, el('h2', {}, title), el('table', { class: names ? 'cmp stats two' : 'cmp stats' },
     names && el('thead', {}, el('tr', {}, el('th', {}), heads(), el('th', {}, 'Δ'))),
     el('tbody', {}, keys.map((k) => [find(left, k), right && find(right, k)]).filter(([x]) => x.key !== 'players' || right || x.hits > 1)
@@ -490,7 +495,7 @@ function drawStats(a, b, names) {
     const one = (s, first) => el('td', { class: (first ? 'first' : '') + (s && s.low ? ' low' : ''), title: why(s) }, !s ? '–' : s.kind === 'count' && names ? short(s.value) : value(s));
     return el('article', { class: names ? 'seats two' : 'seats' }, el('h2', {}, t('By position')), el('div', { class: 'scroll' }, el('table', { class: 'cmp' }, el('thead', {},
       el('tr', {}, el('th', { rowspan: names ? 2 : 1 }), keys.map((k) => el('th', { colspan: wide(k), class: names ? 'first' : '' }, split(find(left, k))[0]))),
-      names && el('tr', {}, keys.map((k) => { const [x, y] = heads(); x.classList.add('first'); return [x, y, k !== 'hands' && el('th', {}, 'Δ')]; }).flat())),
+      names && el('tr', {}, keys.map((k) => { const [x, y] = heads(narrow); x.classList.add('first'); return [x, y, k !== 'hands' && el('th', {}, 'Δ')]; }).flat())),
     el('tbody', {}, rows.map(([x, y]) => el('tr', {}, el('th', { scope: 'row' }, t((x || y).label)), keys.map((k) => {
       const [p, q] = [x, y].map((r) => r && find(r.stats, k));
       return names ? [one(p, true), one(q), k !== 'hands' && el('td', {}, p && q && gap(p, q))] : one(p);
@@ -505,16 +510,20 @@ function drawCompare(ta, tb, names) {
     el('button', { disabled: !c.hits, vars: { '--w': c.low ? 0 : (c.pct / 100 * 0.4).toFixed(3) }, title: t('{0} of {1}', num(c.hits), num(c.total)), 'aria-label': t('{0}, {1}: {2}%, {3} of {4}', names[side] + ', ' + t(row.label), t(col.label), c.pct.toFixed(1), c.hits, c.total),
       onclick: () => openCell(ta, row, col, side) }, c.total ? c.pct.toFixed(1) : '–', c.total !== row.total && el('small', {}, '/ ' + num(c.total))));
   const diff = (x, y) => +y.toFixed(1) - +x.toFixed(1);
-  const both = () => [el('th', { class: 'name first', title: names[0] }, names[0]), el('th', { class: 'name', title: names[1] }, names[1])];
-  const sign = () => el('th', { title: minus(names) }, 'Δ');
+  const both = () => names.map((n, i) => el('th', { class: i ? 'name group second' : 'name group first', title: n, 'aria-label': n }, narrow(n)));
+  const sign = (c) => el('th', { class: c?.derived ? 'sumend' : '', title: minus(names) }, 'Δ'); // sumend: a sum of the next columns ends here
   const head = [
-    el('tr', {}, el('th', { rowspan: 2 }, ''), el('th', { colspan: 2 }, t('Spots')), ta.cols.map((c) => el('th', { colspan: 3, class: 'first' }, t(c.label))), ta.break_even && el('th', { colspan: 3, class: 'first' }, t('Fold − BE'))),
-    el('tr', {}, both(), ta.cols.map(() => [...both(), sign()]).flat(), ta.break_even && [...both(), sign()])];
+    el('tr', {}, el('th', { rowspan: 2 }, ''), el('th', { colspan: 2 }, t('Spots')), ta.cols.map((c) => el('th', { colspan: 3, class: c.derived ? 'first sumend' : 'first' }, t(c.label))), ta.break_even && el('th', { colspan: 3, class: 'first' }, t('Fold − BE'))),
+    el('tr', {}, both(), ta.cols.map((c) => [...both(), sign(c)]).flat(), ta.break_even && [...both(), sign()])];
   const rows = ta.data.map((a, i) => {
     const b = tb.data[i], be = [a, b].map((r) => (r.break_even == null || !r.cells[fold].total ? null : r.cells[fold].pct - r.break_even));
     const spots = (r, side) => el('td', { class: 'cell' + (side ? '' : ' first') + (r.low ? ' low' : '') }, el('button', { disabled: !r.total, onclick: () => openCell(ta, r, null, side) }, num(r.total)));
     return el('tr', { class: a.key === 'all' ? 'total' : '' }, el('th', { scope: 'row' }, t(a.label)), spots(a, 0), spots(b, 1),
-      a.cells.map((c, k) => [cell(c, a, ta.cols[k], 0), cell(b.cells[k], b, ta.cols[k], 1), delta(c, b.cells[k], diff(c.pct, b.cells[k].pct))]).flat(),
+      a.cells.map((c, k) => {
+        const d = delta(c, b.cells[k], diff(c.pct, b.cells[k].pct));
+        if (ta.cols[k].derived) d.classList.add('sumend');
+        return [cell(c, a, ta.cols[k], 0), cell(b.cells[k], b, ta.cols[k], 1), d];
+      }).flat(),
       ta.break_even && [...be.map((x, side) => el('td', { class: side ? '' : 'first' }, x == null ? '–' : signed(x))),
         be.includes(null) ? el('td', { class: 'delta' }, '–') : delta(a.cells[fold], b.cells[fold], diff(...be), apart(...be, a.edge_margin, b.edge_margin))]);
   });

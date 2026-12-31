@@ -71,7 +71,7 @@ const Start = (() => {
     const groups = ['1', '4'].map((col) => { const [a, b] = reps.map((r) => pick(r, 'cbet', 'all', col)); return [t('Bet {0} of the pot', t(a.col)), [[t('Regs'), a], [t('Fish'), b, true]]]; });
     const why = missing(known, pair.types, groups[0][1].map(([, c]) => c));
     if (why) return { title, why };
-    return card(title, text, bars(groups), el('p', { class: 'note' }, spots(groups[0][1])), links(link(t('Open Flop c-bet table'), view('flop_cbet', 'types', over), columns('cbet', ['1', '4']))));
+    return card(title, text, bars(groups), el('p', { class: 'note' }, spots(groups[0][1])), links(link(t('Open Flop table'), view('flop_cbet', 'types', over), columns('cbet', ['1', '4']))));
   }
   async function riverCard(known) {
     const title = t('River: overbet and deep all-in'), reg = await ask('river', 'reg', {}), keys = ['5', '100d'];
@@ -147,8 +147,9 @@ const Start = (() => {
     if (!list.length) return card(title, t('No difference yet that chance would not explain. It takes more hands of this player.'), nick);
     const at = (g) => () => { const td = trs(g.table.id)[g.table.data.indexOf(g.row)].querySelectorAll('td'), k = g.table.cols.indexOf(g.col); return [2, 3, 4].map((x) => td[x + 3 * k]); };
     const shown = list.map((g) => {
-      const [box] = bars([[`${t(g.table.title)}: ${t(g.row.label)}, ${t(g.col.label)}`, [[playerName(S.player), g.own], [t('Field'), g.field, true]]]]);
-      box.append(link(t('Open the table'), view(g.tab, 'field', {}), at(g), g.table.id));
+      const sides = [[t('Field'), g.field], [playerName(S.player), g.own, true]]; // order and colours of the reports
+      const [box] = bars([[`${t(g.table.title)}: ${t(g.row.label)}, ${t(g.col.label)}`, sides]]);
+      box.append(el('p', { class: 'note' }, spots(sides)), link(t('Open the table'), view(g.tab, 'field', {}), at(g), g.table.id));
       return box;
     });
     return card(title, t('The largest differences that chance does not explain, one per report. A difference is not yet a mistake.'), nick, shown,
