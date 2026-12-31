@@ -2,19 +2,17 @@
 // Hand histories as text: what "Hand history text" shows, Copy, Download .txt and
 // the export of a list (RPT-08). The server makes every text and every file name;
 // this file only asks for them and hands them to the user.
-let hasOriginals = true; // false in the static preview, which has none
 const Export = (() => {
   let mode = 'anonymized'; // of the open text; never kept, so a new visit starts anonymized
   let request = null;
 
   const count = (n) => num(n) + ' ' + (lang === 'ru' ? t(`hand|${new Intl.PluralRules('ru').select(n)}`) : n === 1 ? 'hand' : 'hands');
 
-  const originals = () => hasOriginals && !S.stream.enabled;
-  // noOriginals shows in the preview and in stream mode that there is this choice,
-  // but not now.
+  const originals = () => !S.stream.enabled;
+  // noOriginals shows in stream mode that there is this choice, but not now.
   function noOriginals(control, note) {
     if (originals()) return;
-    const why = S.stream.enabled ? t('Stream mode shows only anonymous data') : t('Only in the desktop app, for your own hands. This preview contains no original hands.');
+    const why = t('Stream mode shows only anonymous data');
     control.disabled = true;
     control.title = why;
     if (note) note.textContent = why;

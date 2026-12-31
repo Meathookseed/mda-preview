@@ -29,9 +29,13 @@
     localStorage.setItem('previewStream', JSON.stringify(stream));
     return answer(streamState());
   }
+  // The time in the first line of a hand text; the anonymous one is always FIRST.
+  const FIRST = / - 2020\/01\/01 0:00:00 ET$/;
+  const stamp = (at) => ` - ${at.slice(0, 10).replaceAll('-', '/')} ${Number(at.slice(11, 13))}${at.slice(13, 19)} ET`;
   // seatNames says who is who in the anonymous text of a hand.
+  const anonNames = (h) => Object.fromEntries([...h.anon.text.split('*** SUMMARY')[0].matchAll(/^Seat (\d): (\S+) \(/gm)].map((m) => [m[1], m[2]]));
   const seatNames = (h) => {
-    const at = Object.fromEntries([...h.anon.text.split('*** SUMMARY')[0].matchAll(/^Seat (\d): (\S+) \(/gm)].map((m) => [m[1], m[2]]));
+    const at = anonNames(h);
     return Object.fromEntries(h.seats.map((s) => [s.name, s.name === visible() ? s.name : at[s.num]]));
   };
   // The anonymous text of a hand: in stream mode without notices, and with the name
@@ -45,9 +49,16 @@
     if (seat) text = text.replaceAll(new RegExp(`\\b${h.anon.text.match(new RegExp(`^Seat ${seat.num}: (\\S+) \\(`, 'm'))[1]}\\b`, 'g'), seat.name);
     return { text, from: lines.map(([, from]) => from) };
   }
+  // original is the text the sample hand was imported from: the anonymous one with
+  // the sample names, number, table and time put back. No line differs otherwise.
+  function original(h) {
+    const at = Object.fromEntries(Object.entries(anonNames(h)).map(([num, name]) => [name, h.seats.find((s) => s.num === Number(num)).name]));
+    const [top, table, ...rest] = h.anon.text.replace(/\bPlayer\d\b/g, (p) => at[p] || p).split('\n');
+    return [top.replace(/#\d+:/, `#${h.hand_id.split(':')[1]}:`).replace(FIRST, stamp(h.played_at)), table.replace("'Table 1'", () => `'${h.table}'`), ...rest].join('\n');
+  }
   const moved = (at) => at.replace(/^2026/, '2020'); // the samples begin on 2026-01-01
   function veil(h) {
-    if (!stream.enabled) return h;
+    if (!stream.enabled) return { ...h, raw: original(h) };
     const names = seatNames(h);
     return { ...h, hand_id: 'pokerstars:900000000001', table: 'Table 1', played_at: moved(h.played_at), anon: textOf(h, true),
       seats: h.seats.map((s) => ({ ...s, name: names[s.name] })),
@@ -86,6 +97,9 @@
   const handFile = (id) => file('hands/' + id.split(':')[1]);
   const inList = (spots) => [...new Set(spots.map((s) => s.hand_id))].sort().reverse();
   async function exportFile(q) {
+    const real = q.get('mode') === 'original';
+    if (real && stream.enabled) return answer({ error: 'original texts are hidden in stream mode' }, 403);
+    if (real && q.get('id')) return textFile(original(await handFile(q.get('id'))), `spotcheck-hand-${q.get('id').split(':')[1]}.txt`);
     if (q.get('id')) return textFile(textOf(await handFile(q.get('id')), q.get('keep') === '1').text, 'spotcheck-hand-900000000001-anon.txt');
     const spots = await samples(q);
     if (!spots) return no();
@@ -93,12 +107,13 @@
     const tables = [...new Set(hands.map((h) => h.table))];
     const first = Math.min(...hands.map((h) => Date.parse(h.played_at)));
     const texts = hands.map((h, i) => {
+      if (real) return original(h);
       const d = new Date(Date.UTC(2020, 0, 1) + Date.parse(h.played_at) - first).toISOString();
       const [top, table, ...rest] = textOf(h, q.get('keep') === '1').text.split('\n');
-      return [top.replace(/#\d+:/, `#${900000000001 + i}:`).replace(/ - 2020\/01\/01 0:00:00 ET$/, ` - ${d.slice(0, 10).replaceAll('-', '/')} ${Number(d.slice(11, 13))}${d.slice(13, 19)} ET`),
+      return [top.replace(/#\d+:/, `#${900000000001 + i}:`).replace(FIRST, stamp(d)),
         table.replace(/^Table 'Table 1'/, `Table 'Table ${tables.indexOf(h.table) + 1}'`), ...rest].join('\n');
     });
-    return textFile(texts.join('\n\n'), `spotcheck-export-${texts.length}-hand${texts.length === 1 ? '' : 's'}-anon.txt`);
+    return textFile(texts.join('\n\n'), `spotcheck-export-${texts.length}-hand${texts.length === 1 ? '' : 's'}-${real ? 'original' : 'anon'}.txt`);
   }
 
   window.fetch = async (url, opt) => {
@@ -152,7 +167,9 @@
   document.addEventListener('DOMContentLoaded', () => {
     if (lang === 'en') words = P.words; // texts that only the preview words differently
     offered = has;
-    hasOriginals = false; // nothing here to go back to
+    // The originals here are sample hands. app.js translates these texts later.
+    document.querySelector('#rawmode [data-mode=original]').title = 'With the made-up nicknames of this preview';
+    document.querySelector('#exportmode [value=original]').parentNode.querySelector('small').textContent = 'With the made-up nicknames, hand numbers and dates of this preview.';
     $('drawer').append(el('p', { class: 'note', id: 'fixednote' }));
     const imp = document.querySelector('#nav a[href="#ingest"]');
     imp.removeAttribute('href');
