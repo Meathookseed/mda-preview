@@ -159,9 +159,11 @@ const Loading = (() => {
     const all = (v) => seats.map(() => v), at = { stacks: all(2500), bets: all(0), folded: all(false), all_in: all(false), boards: [], pots: [], pot: 175 };
     const steps = ['preflop', 'preflop', 'preflop', 'preflop', 'preflop', 'preflop', 'flop', 'flop', 'flop', 'turn', 'turn', 'river'].map((street, i) => ({ ...at, street, kind: '', seat: i % 6, text: [line(9), ': ', line(5 + i * 3 % 8)] }));
     S.hand = { seats, steps, hand_id: 'x:' + line(12), bb: 25, sb: 10, currency: 'USD', table: line(10), played_at: '2026-06-15T12:00:00', total_pot: 175, rake: 8, button_seat: 4, raw: line(22), anon: { text: Array.from({ length: 16 }, (_, i) => line(22 + i * 13 % 30)).join('\n') } };
-    S.key = S.step = 3;
+    S.key = S.step = S.far = 3;
+    S.prior = null;
     drawHand();
     S.hand = null;
+    Blind.drawButtons();
     const box = $('replay');
     frame(box, '#handhead > *, .seat .nm, .seat .stk, .pot span' + (why ? '' : ', .mv, #raw'), why);
     for (const x of box.querySelectorAll('.key, .act, .on')) x.classList.remove('key', 'act', 'on');

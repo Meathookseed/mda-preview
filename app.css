@@ -125,7 +125,7 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
   aside > a { align-self: start; }
   aside .pager { margin-bottom: 0; }
   #handhead .note { margin-bottom: 4px; }
-  #rawbox { flex: none; height: 24px; } /* opened, the text runs on below */
+  #foot { flex: none; height: 24px; } /* opened, the text runs on below */
 }
 /* ---------- Hand review (RPT-11) ---------- */
 #review { display: grid; grid-template-columns: clamp(330px, 27vw, 480px) minmax(0, 1fr); gap: 24px; }
@@ -234,7 +234,45 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
 .transport svg { display: block; width: 16px; height: 16px; fill: currentColor; }
 #tokey { border-color: var(--mark-line); }
 #unit button { min-width: 38px; padding: 3px 10px; }
-#controls .keys { margin: 0 0 0 auto; }
+#controls > :is(#unit, .study) { flex: none; }
+.study { display: flex; gap: 5px; margin-left: auto; }
+.study button { height: 32px; padding: 0 11px; }
+.study [aria-pressed=true] { border-color: var(--accent); background: rgba(var(--tint), .17); font-weight: 600; }
+#foot { position: relative; }
+#foot .keys { position: absolute; top: 0; right: 0; margin: 0; pointer-events: none; font-size: 12.5px; white-space: nowrap; }
+/* ---------- Blind review ---------- */
+.seat button.backs { position: relative; padding: 0; border: 0; border-radius: 4px; background: none; cursor: pointer; }
+.seat button.backs::after { content: ''; position: absolute; inset: -6px; }
+.seat button.backs:hover i { border-color: var(--win-line); }
+.seat .backs.none i { display: flex; align-items: center; justify-content: center; background: var(--back); color: #fff; font: 700 13px/1 system-ui, sans-serif; }
+.veil { padding: 0 8px; border: 1px dashed var(--soft); border-radius: 99px; color: var(--soft); font-size: .85em; font-weight: 500; white-space: nowrap; }
+.mv.shut, .later { color: var(--soft); font-style: italic; }
+.later { padding: 1.5px 11px; font-size: 12.5px; line-height: 18.5px; }
+.mv kbd { padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; font: 600 11px/15px system-ui, sans-serif; }
+#rawhidden { margin: 8px 0; }
+/* ---------- what a player had done before: on the outer edge of the seat, where no
+   bet, badge or card ever lies ---------- */
+.stat { position: absolute; left: 50%; bottom: calc(100% - 1px); display: flex; align-items: center; gap: 4px; height: 16px; padding: 0 7px; transform: translateX(-50%); border: 1px solid var(--line); border-bottom: 0; border-radius: 7px 7px 0 0; background: var(--panel); color: var(--ink); font-size: 11px; font-weight: 500; line-height: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stat::after { content: ''; position: absolute; inset: -6px -4px 0; }
+.stat small { color: var(--soft); font-size: 10.5px; }
+.stat:hover:not(:disabled) { background: var(--panel); color: var(--accent); }
+.seat.near .stat { bottom: auto; top: calc(100% - 1px); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 7px 7px; }
+.seat.near .stat::after { inset: 0 -4px -6px; }
+.seat.near:has(.rank) .stat { top: calc(100% + 11px); border-top: 1px solid var(--line); border-radius: 7px; } /* below the name of the hand */
+.seat.out .stat { background: var(--out); color: var(--soft); }
+.few { color: var(--soft); font-style: italic; }
+.kind { padding: 0 4px; border-radius: 3px; font-size: 9.5px; font-weight: 700; line-height: 12px; letter-spacing: .03em; }
+.kind.reg { background: var(--accent); color: var(--accent-ink); }
+.kind.fish { background: var(--mark-line); color: #15191a; }
+#seatbox { position: fixed; z-index: 30; width: max-content; max-width: min(300px, 100vw - 16px); padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 6px 22px rgba(0, 0, 0, .3); font-size: 12.5px; }
+#seatbox p { margin: 0 0 4px; }
+#seatbox .top { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
+#seatbox .note { font-size: 12px; }
+#seatbox table { width: 100%; border: 0; font-size: 12.5px; background: none; font-variant-numeric: tabular-nums; }
+#seatbox :is(th, td) { padding: 1px 0 1px 14px; border: 0; background: none; font-weight: 400; text-align: right; white-space: nowrap; }
+#seatbox th { padding-left: 0; text-align: left; }
+#seatbox td:nth-child(2) { font-weight: 600; }
+#seatbox td:nth-child(3) { color: var(--soft); }
 /* what happened, one column per street */
 #log { container-type: inline-size; margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
 .streets { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 100%; }
@@ -336,11 +374,19 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
   .dealer { width: 20px; height: 20px; line-height: 17px; }
   .transport { flex: 1; }
   #controls { gap: 8px; }
+  .study { margin-left: 0; }
+  .stat { gap: 3px; max-width: 100%; padding: 0 3px; font-size: 10px; letter-spacing: -.01em; }
+  .stat .kind { padding: 0 2px; font-size: 8.5px; letter-spacing: 0; }
+  .stat :is(small, i) { display: none; } /* the box has it */
+  .seat.near:has(.rank) .stat { top: calc(100% + 13px); }
+  .seat.near:is(.left, .right):not(.centre):has(.rank) .stat { top: calc(100% + 27px); } /* the name of the hand can have two lines there */
+  .seat.left .stat { left: 0; transform: none; } /* never over the edge of the page */
+  .seat.right:not(.centre) .stat { left: auto; right: 0; transform: none; }
   .transport { gap: 4px; }
   .transport button { flex: 1; height: 38px; padding: 0 5px; white-space: nowrap; }
   #tokey { flex: none; padding: 0 7px; font-size: 12.5px; }
   #unit button { min-width: 32px; padding: 5px 7px; }
-  #controls .keys { display: none; } /* no keyboard */
+  #foot .keys { display: none; } /* no keyboard */
 }
 /* The replay fills the window. The streets have the same height in every hand, room
    for nine lines, so nothing moves from hand to hand; the table gets the rest,
@@ -359,14 +405,13 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
   #felt { flex: 1 1 0; height: auto; min-height: 290px; margin-bottom: 16px; }
   #log { flex: 0 1 238px; min-height: 150px; overflow-y: auto; }
 }
-@media (min-width: 961px) and (max-width: 1180px) { #controls .keys { display: none; } } /* the buttons name their keys too */
 @media (min-width: 961px) and (max-height: 760px) {
   #screen-hands { margin-top: -7px; }
   #replay, aside { height: calc(100vh - 68px); }
   #felt { --seat: 156px; --wide: 2.9; margin: 0 0 10px; min-height: 284px; }
   #log { flex-basis: 205px; }
   #strip { margin-bottom: 6px; }
-  .transport button { height: 28px; }
+  .transport button, .study button { height: 28px; }
   .mv { padding-top: 1px; padding-bottom: 1px; line-height: 17px; }
   .st { height: 26px; }
   @container (min-width: 440px) and (max-width: 1099px) { .st { height: 34px; } }

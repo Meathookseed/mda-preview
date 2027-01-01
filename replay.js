@@ -8,7 +8,7 @@
 const suit = { c: '♣', d: '♦', h: '♥', s: '♠' };
 const card = (c, more = '') => el('span', { class: 'pc ' + c[1] + more }, el('b', {}, c[0]), el('i', {}, suit[c[1]]));
 const cards = (list) => (Array.isArray(list) ? list : list ? list.split(' ') : []).map((c) => card(c));
-const backs = () => el('span', { class: 'backs', role: 'img', title: t('cards unknown'), 'aria-label': t('cards unknown') }, el('i'), el('i'));
+const backs = (why = t('cards unknown')) => el('span', { class: 'backs', role: 'img', title: why, 'aria-label': why }, el('i'), el('i'));
 const signs = { USD: '$', EUR: '€', GBP: '£' };
 const money = (c, currency) => (signs[currency] ? signs[currency] + cash(c) : cash(c) + ' ' + currency);
 // amount follows the money / big blinds switch of the hand on screen.
@@ -34,8 +34,14 @@ const placeOf = (i) => S.hand.seats[i]?.position.replace('_', '/') || '';
 const said = (s) => s.text.map((x) => (typeof x === 'number' ? amount(x) : seatOf(x) >= 0 ? x : t(x))).join('');
 const extra = (s) => (s.pct != null && s.street !== 'preflop' ? t(' ({0}% pot)', Math.round(s.pct)) : '') + (s.forced ? t(' (automatic: {0})', t(s.forced.replaceAll('_', ' '))) : '');
 // moves are the steps that are shown. Who left, sat out or lost the connection is no
-// part of the play; it stays in the hand history text.
-const moves = () => S.hand.steps.map((_, i) => i).filter((i) => S.hand.steps[i].kind !== 'notice');
+// part of the play; it stays in the hand history text. In a blind review everything
+// from the first shown card on is one step that says nothing.
+function moves() {
+  const all = S.hand.steps.map((_, i) => i).filter((i) => S.hand.steps[i].kind !== 'notice');
+  if (!Blind.on()) return all;
+  const end = all.find(Blind.result);
+  return all.filter((i) => i === end || !Blind.result(i));
+}
 // fresh are the cards that a step put on the table: of a second board only those
 // that the first one does not have.
 function fresh(i) {
@@ -72,6 +78,7 @@ function postWords(s) {
 /* ---------- the streets ---------- */
 // row is one step; the whole line jumps to it.
 function row(i) {
+  if (Blind.on() && Blind.result(i)) return el('li', {}, el('button', { 'data-i': i, class: 'mv shut', title: t('Reveal (R)'), onclick: Blind.reveal }, el('span', { class: 'tx' }, t('Result hidden')), el('kbd', {}, 'R')));
   const s = S.hand.steps[i], isKey = i === S.key, full = said(s) + extra(s);
   const text = s.kind === 'posts' ? postWords(s) : s.kind === 'deal' ? [s.text[1] && t(s.text[1]).replace(/[()]/g, ''), ' ', el('span', { class: 'cg' }, fresh(i).map((c) => card(c)))] : phrase(s);
   return el('li', {}, el('button', { 'data-i': i, class: 'mv ' + s.kind + (isKey ? ' key' : ''), title: full, 'aria-label': full + (isKey ? ', ' + t('Key action') : ''), onclick: () => go(i) },
@@ -80,22 +87,25 @@ function row(i) {
     isKey && el('span', { class: 'keytag' }, t('KEY'))));
 }
 function drawStreets() {
-  const shown = moves();
+  // A blind review goes only as far as the hand was played on screen: neither what
+  // comes later nor how much of it there is.
+  const all = moves(), shown = Blind.on() ? all.filter((i) => i <= S.far) : all, more = shown.length < all.length, last = S.hand.steps[shown.at(-1)].street;
+  const later = () => el('li', { class: 'later' }, t('Later actions hidden'));
   $('log').firstElementChild.replaceChildren(...Object.entries(placeNames).map(([street, name]) => {
     const own = shown.filter((i) => S.hand.steps[i].street === street), first = own[0], dealt = S.hand.steps[first]?.kind === 'deal';
     const open = street !== 'preflop' && Showdown.opening(S.hand, street), ratio = open?.spr != null && 'SPR ' + open.spr.toFixed(2);
     const say = open && [t('Pot at the start of the street: {0}', amount(open.pot)), ratio && ratio + ': ' + (open.players > 2 ? t('the second largest stack of {0} players over this pot, the most that two of them can play for', open.players) : t('the smaller stack over this pot'))].filter(Boolean).join('. ');
     const head = el('button', { class: 'st', disabled: !own.length, ...(dealt && { 'data-i': first, title: said(S.hand.steps[first]), 'aria-label': said(S.hand.steps[first]) + (say ? '. ' + say : '') }), onclick: () => go(first) },
       el('span', {}, t(name)), open && el('span', { class: 'ps', title: say }, el('span', {}, amount(open.pot)), ratio && ' · ' + ratio), dealt && el('span', { class: 'cg' }, fresh(first).map((c) => card(c))));
-    const rest = dealt ? own.slice(1) : own;
+    const rest = dealt ? own.slice(1) : own, cut = more && street === last;
     // Cards came, but nobody could or did act: say so, an empty column looks broken.
-    const idle = dealt && rest.every((i) => S.hand.steps[i].kind === 'deal'), at = S.hand.steps[first];
-    return el('section', { class: 'street' + (own.length ? '' : ' none') }, head, own.length ? rest.length > 0 && el('ol', {}, rest.map(row)) : el('p', {}, '–'),
+    const idle = !cut && dealt && rest.every((i) => S.hand.steps[i].kind === 'deal'), at = S.hand.steps[first];
+    return el('section', { class: 'street' + (own.length ? '' : ' none') }, head, own.length ? (cut || rest.length > 0) && el('ol', {}, rest.map(row), cut && later()) : el('p', {}, Blind.on() ? '…' : '–'),
       idle && el('p', {}, at.all_in.some((x, i) => x && !at.folded[i]) ? t('No action (all-in)') : t('No action')));
   }));
   $('strip').replaceChildren(...Object.entries(placeNames).map(([street, name]) => {
     const first = shown.find((i) => S.hand.steps[i].street === street);
-    return el('button', { 'data-street': street, disabled: first == null, title: first == null ? t('The hand ended before') : null, onclick: () => go(first) }, t(name), el('i'));
+    return el('button', { 'data-street': street, disabled: first == null, title: first == null ? (Blind.on() ? t('Not reached yet') : t('The hand ended before')) : null, onclick: () => go(first) }, t(name), el('i'));
   }));
 }
 
@@ -103,12 +113,14 @@ function drawStreets() {
 function drawHand() {
   const h = S.hand;
   if (h.steps[S.key].kind === 'notice') S.key = S.step = moves().find((i) => i > S.key) ?? moves()[0];
-  const dealt = h.seats.filter((s) => s.dealt).length;
-  const tags = [dealt === 2 ? t('heads-up') : t('players: {0}', dealt), h.zoom && 'Zoom', h.rit && t('run it twice'), h.straddle && t('straddle'), h.cap && t('CAP {0}', amount(h.cap)), h.ante && t('ante {0}', amount(h.ante)), h.cashout && t('cash-out')].filter(Boolean);
+  const shut = Blind.on(), dealt = h.seats.filter((s) => s.dealt).length;
+  if (shut && Blind.result(S.step)) S.step = moves().find(Blind.result);
+  S.far = Math.max(S.far, S.step);
+  const tags = [dealt === 2 ? t('heads-up') : t('players: {0}', dealt), h.zoom && 'Zoom', h.rit && !shut && t('run it twice'), h.straddle && t('straddle'), h.cap && t('CAP {0}', amount(h.cap)), h.ante && t('ante {0}', amount(h.ante)), h.cashout && !shut && t('cash-out')].filter(Boolean);
   const rec = h.seats.filter((s) => s.hole_source === 'summary').map((s) => s.name);
   $('handhead').replaceChildren(el('div', { class: 'title' }, el('h2', {}, t('Hand {0}', h.hand_id.split(':')[1])),
-      rec.length > 0 && el('span', { class: 'badge', title: t('Mucked: {0}. The cards come from the hand summary.', rec.join(', ')) }, t('Recovered from SUMMARY'))),
-    el('p', { class: 'note' }, `${money(h.sb, h.currency)}/${money(h.bb, h.currency)}, ${h.table}, ${when(h.played_at)} ET, ${t('pot {0}, rake {1}', amount(h.total_pot), amount(h.rake))}${tags.length ? ', ' + tags.join(', ') : ''}`));
+      rec.length > 0 && !shut && el('span', { class: 'badge', title: t('Mucked: {0}. The cards come from the hand summary.', rec.join(', ')) }, t('Recovered from SUMMARY'))),
+    el('p', { class: 'note' }, `${money(h.sb, h.currency)}/${money(h.bb, h.currency)}, ${h.table}, ${when(h.played_at)} ET${shut ? '' : ', ' + t('pot {0}, rake {1}', amount(h.total_pot), amount(h.rake))}${tags.length ? ', ' + tags.join(', ') : ''}`));
   drawUnit();
   drawStreets();
   Export.draw();
@@ -117,6 +129,7 @@ function drawHand() {
 function go(i) {
   if (!S.hand || i == null) return;
   S.step = i;
+  if (Blind.on() && i > S.far) { S.far = i; drawStreets(); }
   drawStep();
 }
 // walk goes d shown steps on, or to the first or last one.
@@ -175,18 +188,21 @@ function drawBoard(st, won) {
   return boards.map((b, r) => el('div', { class: 'board' }, [0, 1, 2, 3, 4].map((k) => (b[k] ? card(b[k], (isNew.includes(b[k]) ? ' new' : '') + marked(won[r], b[k])) : el('span', { class: 'slot' })))));
 }
 function drawFelt() {
-  const h = S.hand, st = h.steps[S.step], key = h.steps[S.key], last = pills(), end = Showdown.ending(h, S.step);
+  // At the hidden end the table stays as the last action left it.
+  const h = S.hand, shut = Blind.on(), over = shut && Blind.result(S.step), st = h.steps[over ? moves().filter((i) => i < S.step).at(-1) ?? S.step : S.step];
+  const key = h.steps[S.key], last = pills(), end = shut ? { hands: {}, paid: {}, hole: {}, boards: [] } : Showdown.ending(h, S.step);
   // The key player sits at the bottom, the others follow clockwise. All sit on the
   // rail, evenly spread however many there are.
   const past = (kinds) => moves().some((i) => i <= S.step && kinds.test(h.steps[i].kind));
-  const paid = past(/^(collect|cashout)$/), swept = paid || past(/^(show|muck)$/); // the winner has the chips; the betting is over and they lie in the pot
+  const paid = !shut && past(/^(collect|cashout)$/), swept = paid || over || past(/^(show|muck)$/); // the winner has the chips; the betting is over and they lie in the pot
   const order = h.seats.map((_, i) => i).sort((a, b) => h.seats[a].num - h.seats[b].num), hero = Math.max(0, order.indexOf(Math.max(0, key.seat)));
   const seats = order.map((i, k) => {
     const s = h.seats[i], a = Math.PI / 2 + 2 * Math.PI * (k - hero) / order.length, x = Math.cos(a), y = Math.sin(a), out = st.folded[i] || !s.dealt, did = !swept && last[i], paid = end.paid[i], rank = end.hands[i];
-    const side = (y > 0.01 ? ' near' : ' far') + (x < -0.01 ? ' left' : x > 0.01 ? ' right' : ' right centre') + (Math.abs(y) < 0.01 ? ' side' : '');
-    const folds = st.kind === 'fold' && st.seat === i; // the cards leave the table with the step after this one
-    const hole = !s.dealt ? null : s.hole.length ? el('span', { class: 'hole' + (s.hole_source === 'summary' ? ' found' : ''), title: s.hole_source === 'summary' ? t('from SUMMARY') : null }, s.hole.map((c) => card(c, marked(end.hole[i], c)))) : (!out || folds) && backs();
-    return el('div', { class: 'seat' + side + (st.seat === i ? ' act' : '') + (paid && good(paid) ? ' won' : '') + (out ? ' out' : ''), vars: { left: 50 + 50 * x + '%', top: 50 + 50 * y + '%' } },
+    const side = (y > 0.01 ? ' near' : ' far') + (x < -0.01 ? ' left' : x > 0.01 ? ' right' : ' right centre');
+    const folds = !over && st.kind === 'fold' && st.seat === i; // the cards leave the table with the step after this one
+    const found = s.hole_source === 'summary' && !shut; // mucked: this player lost
+    const hole = !s.dealt ? null : Blind.shut(i) ? (!out || folds) && el('button', { class: 'backs', title: t('Show only these cards'), 'aria-label': t('Show only the cards of {0}', placeOf(i)), onclick: () => Blind.peek(i) }, el('i'), el('i')) : s.hole.length ? el('span', { class: 'hole' + (found ? ' found' : ''), title: found ? t('from SUMMARY') : null }, s.hole.map((c) => card(c, marked(end.hole[i], c)))) : (!out || folds) && (S.peeked.has(i) ? el('span', { class: 'backs none', title: t('cards unknown') }, el('i', {}, '?'), el('i', {}, '?')) : backs());
+    return el('div', { 'data-i': i, class: 'seat' + side + (st.seat === i && !over ? ' act' : '') + (paid && good(paid) ? ' won' : '') + (out ? ' out' : ''), vars: { left: 50 + 50 * x + '%', top: 50 + 50 * y + '%' } },
       hole, el('div', { class: 'id' }, el('span', { class: 'nm', title: s.name }, s.name), el('span', { class: 'stk' }, s.dealt ? [tag(i), ' ', amount(st.stacks[i], st.stacks[i] < 100 * h.bb ? 2 : 1)] : t('sitting out'))),
       rank && el('span', { class: 'rank' }, [...new Set(rank.filter(Boolean).map(Showdown.words))].join(' / ')),
       (did || paid || s.num === h.button_seat) && el('div', { class: 'front' }, paid ? prize(paid) : did ? pill(did) : '', s.num === h.button_seat && el('span', { class: 'dealer', title: t('Dealer button') }, 'D')));
@@ -195,9 +211,10 @@ function drawFelt() {
   $('felt').replaceChildren(el('div', { class: 'oval' }, seats, el('div', { class: 'mid' + (st.boards.length > 1 ? ' two' : '') },
     el('p', { class: 'pot', title: pots || (swept ? null : t('With the bets of this street')) }, el('i'), el('span', {}, paid ? t('Final pot {0}', amount(h.total_pot)) : t('Pot {0}', amount(st.pot)))),
     drawBoard(st, end.boards), pots && el('p', { class: 'pots' }, pots))));
+  Seats.draw();
 }
 function drawStep() {
-  const h = S.hand, now = h.steps[S.step], all = moves();
+  const h = S.hand, now = h.steps[S.step], all = moves(), seen = Blind.on() ? all.filter((i) => i <= S.far) : all;
   drawFelt();
   for (const b of $('log').querySelectorAll('[data-i]')) {
     const on = Number(b.dataset.i) === S.step, box = $('log');
@@ -209,7 +226,7 @@ function drawStep() {
     }
   }
   for (const b of $('strip').children) {
-    const own = all.filter((i) => h.steps[i].street === b.dataset.street), on = b.dataset.street === now.street;
+    const own = seen.filter((i) => h.steps[i].street === b.dataset.street), on = b.dataset.street === now.street;
     b.classList.toggle('on', on);
     if (on) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
     b.style.setProperty('--done', own.length ? Math.round(100 * own.filter((i) => i <= S.step).length / own.length) + '%' : '0%');
@@ -229,7 +246,10 @@ $('fwd').onclick = () => walk(1);
 $('last').onclick = () => walk(Infinity);
 document.addEventListener('keydown', (e) => {
   if ($('screen-hands').hidden || !S.hand || $('exportbox').open || e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  // The letter is the one on the key, also while another alphabet is on.
+  const letter = /^Key[A-Z]$/.test(e.code) && !/^[a-z]$/i.test(e.key) ? e.code[3].toLowerCase() : e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const f = { ArrowLeft: () => walk(-1), ArrowRight: () => walk(1), Home: () => walk(-Infinity), End: () => walk(Infinity), k: () => go(S.key),
-    ArrowUp: () => guard(moveHand)(-1), ArrowDown: () => guard(moveHand)(1) }[e.key];
+    h: Blind.toggle, r: Blind.reveal, Escape: Seats.open() && Seats.hide,
+    ArrowUp: () => guard(moveHand)(-1), ArrowDown: () => guard(moveHand)(1) }[letter];
   if (f) { e.preventDefault(); f(); }
 });

@@ -181,6 +181,10 @@
     const imp = document.querySelector('#nav a[href="#ingest"]');
     imp.removeAttribute('href');
     imp.setAttribute('aria-disabled', 'true');
+    // What a player did before a hand is not in the files. The sample hands cannot
+    // stand in for it: they were picked for their spots, so their VPIP means nothing.
+    S.stats = false;
+    Seats.drawButton();
     const banner = document.getElementById('preview');
     const fit = () => document.documentElement.style.setProperty('--banner', banner.offsetHeight + 'px');
     new ResizeObserver(fit).observe(banner);
@@ -194,6 +198,7 @@
     };
     function limits() {
       imp.title = t('Desktop app only');
+      lock($('stats'), true, 'Desktop app only');
       if (!S.meta) return;
       [...document.querySelectorAll('#base select')].forEach((s) => limit(s, P.base[s.dataset.key]));
       [...document.querySelectorAll('#filters select')].forEach((s) => {

@@ -79,6 +79,7 @@ const guard = (f) => async (...a) => { try { alertBox(); return await f(...a); }
 const everybody = () => [{ label: 'all', period: 'all' }, { label: 'all', period: 'all' }];
 // S.player is a nickname, or in stream mode a token that stands for one.
 const S = { meta: null, base: {}, compare: '', player: localStorage.getItem('player') || '', sides: everybody(), tab: null, filters: {}, spots: null, sel: -1, hand: null, result: null, sub: {}, view: null, step: 0, key: -1, errOff: 0, stream: { enabled: false, visible: '' }, bb: localStorage.getItem('amounts') !== 'money',
+  blind: localStorage.getItem('blind') === 'on', stats: localStorage.getItem('seatstats') !== 'off', revealed: false, peeked: new Set(), far: 0, prior: null, // see study.js
   list: null, note: null, draft: false }; // note: why a report has no numbers; draft: before the first answer
 
 /* ---------- navigation ---------- */
@@ -623,14 +624,18 @@ function filterParts(side) {
   return parts;
 }
 function drawListHead() {
-  $('backlink').href = S.list.link;
-  $('spottitle').textContent = S.list.title.map((x) => t(x)).join(' · ');
+  // A blind review must not name the hands that the list was opened for. The address
+  // of the report names them too.
+  const veil = (i) => S.blind && i === S.list.outcome;
+  $('backlink').href = S.list.title.some((_, i) => veil(i)) ? '#reports' : S.list.link;
+  $('spottitle').replaceChildren(...S.list.title.flatMap((x, i) => [i ? ' · ' : '', veil(i) ? el('span', { class: 'veil' }, t('Filter hidden')) : t(x)]));
   $('spotfilters').textContent = S.list.filters.map(([s, x]) => t(s, x === '@player' ? playerName(S.list.player) : x === '@when' ? whenName(S.list.when) : x)).join(', ');
 }
 async function openSpots(cell, title, side) {
   // Freeze the filters: changing a report later must not change this list.
   S.query = params(cell, side);
-  S.list = { title, filters: filterParts(side), link: here(), player: S.player, when: { ...S.sides[side] } };
+  const tb = report().tables.find((x) => x.id === cell.table);
+  S.list = { title, outcome: tb?.outcome && cell.col ? title.length - 1 : -1, filters: filterParts(side), link: here(), player: S.player, when: { ...S.sides[side] } };
   S.spots = S.hand = null; // another list: its frame is shown until the hands are there
   drawListHead();
   location.hash = '#hands';
@@ -641,9 +646,9 @@ async function openSpots(cell, title, side) {
 const spotRow = (s, i) => el('button', { onclick: () => guard(select)(i) },
   el('span', {}, `${s.position.replace('_', '/')} ${s.player}`),
   el('span', {}, t(s.action) + (s.size_pct != null ? ` ${Math.round(s.size_pct)}%` : '') + (s.action !== 'bet' && s.size_pct == null && s.facing_pct != null ? ' ' + t('vs {0}%', Math.round(s.facing_pct)) : '')),
-  el('span', { class: 'sub' }, s.hole_source === 'summary' ? el('span', { class: 'hole found', title: t('from SUMMARY') }, cards(s.hole)) : s.hole ? cards(s.hole) : backs(), ' ', s.dealt === 2 && el('span', { class: 'badge' }, t('heads-up')), s.hole_source === 'summary' && el('span', { class: 'badge src', title: t('from SUMMARY') }, 'SUMMARY')),
+  el('span', { class: 'sub' }, Blind.row(s) ? backs(t('Hidden in Blind review')) : s.hole_source === 'summary' ? el('span', { class: 'hole found', title: t('from SUMMARY') }, cards(s.hole)) : s.hole ? cards(s.hole) : backs(), ' ', s.dealt === 2 && el('span', { class: 'badge' }, t('heads-up')), s.hole_source === 'summary' && !Blind.row(s) && el('span', { class: 'badge src', title: t('from SUMMARY') }, 'SUMMARY')),
   el('span', { class: 'sub' }, `${money(s.sb, s.currency)}/${money(s.bb, s.currency)}, ${when(s.played_at)}`),
-  s.strength && el('span', { class: 'sub last' }, t('Final hand: {0}', t(s.strength))));
+  s.strength && !Blind.row(s) && el('span', { class: 'sub last' }, t('Final hand: {0}', t(s.strength))));
 async function page(offset, pick) {
   const job = Loading.begin('spots', $('spots'));
   Loading.begin('hand', $('replay')).end(); // a hand of the list before is not wanted any more
@@ -682,6 +687,7 @@ async function page(offset, pick) {
 }
 async function select(i) {
   const s = S.spots.spots[i], job = Loading.begin('hand', $('replay'));
+  Blind.close();
   S.sel = i;
   [...$('spots').children].forEach((b, k) => { b.classList.toggle('on', k === i); if (k === i) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
   $('spots').children[i].scrollIntoView({ block: 'nearest' });
@@ -699,11 +705,13 @@ async function select(i) {
   if (!job.now()) return;
   S.hand = h;
   S.key = Math.max(0, h.steps.findIndex((x) => x.seq === s.seq));
-  S.step = S.key;
+  S.step = S.far = S.key;
   $('replay').classList.remove('skel', 'noted');
   $('log').inert = $('raw').inert = $('strip').inert = false;
+  Blind.drawButtons();
   drawHand();
   job.end();
+  Seats.load();
 }
 const moveHand = async (d) => {
   if (!S.spots) return;
@@ -714,6 +722,7 @@ const moveHand = async (d) => {
 };
 
 Export.init();
+$('backlink').onclick = (e) => { if ($('backlink').hash !== S.list.link && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); location.hash = S.list.link; } };
 $('pprev').onclick = () => guard(page)(S.spots.offset - S.spots.limit);
 $('pnext').onclick = () => guard(page)(S.spots.offset + S.spots.limit);
 

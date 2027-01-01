@@ -75,12 +75,15 @@
             <button id="last" title="To the end (End)" aria-label="To the end (End)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 3h2v10h-2zM3 3v10l7-5z"/></svg></button>
           </span>
           <span id="unit" class="seg" role="group" aria-label="Amounts"><button data-unit="money" title="money">$</button><button data-unit="bb" title="big blinds">bb</button></span>
-          <span class="note keys">← → step, K key action, ↑ ↓ change hand</span>
+          <span class="study"><button id="blind" aria-pressed="false" title="Hides how the hand ended until you reveal it (H)">Blind review</button><button id="reveal" class="primary" title="Shows how this hand ended; the next one is hidden again (R)" hidden>Reveal</button><button id="stats" aria-pressed="true" title="What the players had done before this hand">Stats</button></span>
         </div>
         <div id="log"><div class="streets"></div></div>
-        <details id="rawbox"><summary>Hand history text</summary>
+        <div id="foot"><details id="rawbox"><summary>Hand history text</summary>
           <div id="rawbar"><span id="rawmode" class="seg" role="group" aria-label="Names in the text"><button data-mode="anonymized" aria-pressed="true" title="Other names, hand number, table and date; no chat">Anonymized</button><button data-mode="original" aria-pressed="false" title="As your poker room wrote it">Original</button></span><button id="copy">Copy</button><button id="download">Download .txt</button><span id="rawsaid" class="note" role="status"></span></div>
+          <p id="rawhidden" class="note" hidden>Result hidden in Blind review — press R or click Reveal</p>
           <pre id="raw"></pre></details>
+          <span class="note keys">← → step · K key action · ↑ ↓ change hand · H blind review · R reveal</span></div>
+        <div id="seatbox" role="status" hidden></div>
       </article>
     </div>
   </section>
@@ -149,5 +152,6 @@
 <script src="./app.js"></script>
 <script src="./showdown.js"></script>
 <script src="./replay.js"></script>
+<script src="./study.js"></script>
 </body>
 </html>

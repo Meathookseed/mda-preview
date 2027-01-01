@@ -24,6 +24,10 @@ const Export = (() => {
     return mode === 'original' && originals() ? { text: h.raw } : h.anon;
   }
   function draw() {
+    const shut = Blind.on(); // the text says who won
+    $('rawbar').hidden = $('raw').hidden = shut;
+    $('rawhidden').hidden = !shut;
+    if (shut) { say(''); return $('raw').replaceChildren(); }
     const x = text(), line = S.hand.steps[S.key].line;
     for (const b of $('rawmode').children) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
     noOriginals($('rawmode').querySelector('[data-mode=original]'));
