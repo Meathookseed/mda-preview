@@ -51,6 +51,29 @@ const Showdown = (() => {
     return t('High card {0}', a);
   }
 
+  // room reads how the room names a shown hand, "a pair of Kings - Ace kicker", and
+  // says it in the words of the table. It is null for anything else. hole tells a set
+  // from trips, which the room does not.
+  const names = ['Deuce', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Jack', 'Queen', 'King', 'Ace'];
+  const number = (s) => names.findIndex((n) => s === n || s === n + 's' || s === n + 'es') + 2;
+  const said = [[/^high card (\w+)$/, HIGH], [/^a pair of (\w+)$/, PAIR], [/^two pair, (\w+) and (\w+)$/, TWO_PAIR], [/^three of a kind, (\w+)$/, TRIPS], [/^a straight, \w+ to (\w+)$/, STRAIGHT],
+    [/^a flush, (\w+) high$/, FLUSH], [/^a full house, (\w+) full of (\w+)$/, FULL], [/^four of a kind, (\w+)$/, QUADS], [/^a straight flush, \w+ to (\w+)$/, STRAIGHT_FLUSH], [/^a (Royal) Flush$/, STRAIGHT_FLUSH]];
+  function room(text, hole = []) {
+    const [hand, more] = text.split(' - ');
+    for (const [form, cat] of said) {
+      const m = hand.match(form);
+      if (!m) continue;
+      const ranks = m.slice(1).map((x) => (x === 'Royal' ? 14 : number(x)));
+      if (ranks.includes(1)) return null;
+      const out = words({ cat, ranks, pocket: hole.length === 2 && hole.every((c) => rank(c) === ranks[0]) });
+      if (!more) return out;
+      const [, which, what] = more.match(/^([\w+]+) (kicker|higher|cards)$/) || [], cards = which?.split('+').map(number);
+      if (which === 'lower') return out + ', ' + (what === 'kicker' ? t('lower kicker') : t('lower cards'));
+      return cards && !cards.includes(1) ? out + ', ' + t('kicker {0}', cards.map((n) => order[n - 2]).join('+')) : null;
+    }
+    return null;
+  }
+
   /* ---------- a street begins ---------- */
   // opening is the pot a street began with and the stack-to-pot ratio: the most that
   // two players can still put in, over the pot. That is the second largest stack of
@@ -109,6 +132,6 @@ const Showdown = (() => {
     }
     return out;
   }
-  return { five, best, words, opening, ending };
+  return { five, best, words, room, opening, ending };
 })();
 if (typeof module !== 'undefined') module.exports = Showdown;

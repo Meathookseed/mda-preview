@@ -30,8 +30,14 @@ function drawUnit() {
 const placeNames = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' }; // translated when drawn
 const seatOf = (name) => S.hand.seats.findIndex((p) => p.name === name);
 const placeOf = (i) => S.hand.seats[i]?.position.replace('_', '/') || '';
+// inWords puts the room's name of a shown hand into the language of the page. English
+// keeps the room's own words, and so does a name that is not known.
+function inWords(x) {
+  const m = lang !== 'en' && x.match(HOLE);
+  return m ? m[1] + m[2].replace(/\(([^()]+)\)/, (all, name) => { const say = Showdown.room(name, m[1].trim().split(' ')); return say ? `(${say})` : all; }) : x;
+}
 // said is a step as a sentence. It leaves the first part alone where it is a name.
-const said = (s) => s.text.map((x) => (typeof x === 'number' ? amount(x) : seatOf(x) >= 0 ? x : t(x))).join('');
+const said = (s) => s.text.map((x) => (typeof x === 'number' ? amount(x) : seatOf(x) >= 0 ? x : t(inWords(x)))).join('');
 const extra = (s) => (s.pct != null && s.street !== 'preflop' ? t(' ({0}% pot)', Math.round(s.pct)) : '') + (s.forced ? t(' (automatic: {0})', t(s.forced.replaceAll('_', ' '))) : '');
 // moves are the steps that are shown. Who left, sat out or lost the connection is no
 // part of the play; it stays in the hand history text. In a blind review everything
@@ -56,7 +62,7 @@ function phrase(s) {
   return s.text.slice(seatOf(s.text[0]) >= 0 ? 1 : 0).map((x) => {
     if (typeof x === 'number') return el('b', {}, amount(x));
     if (seatOf(x) >= 0) return placeOf(seatOf(x)) || x;
-    const m = x.match(HOLE);
+    const m = inWords(x).match(HOLE);
     return m ? [el('span', { class: 'cg' }, cards(m[1].trim())), m[2] && ' ' + m[2]] : t(x).replace(/^\s*— /, ' ');
   }).flat();
 }

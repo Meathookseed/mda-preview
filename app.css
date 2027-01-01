@@ -157,7 +157,8 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
 /* the table: felt and rail are one box, so no gap can open between them; every
    seat sits on its edge */
 #felt { --seat: 164px; --wide: 2.15; container-type: size; height: 400px; margin: 8px 0; }
-.oval { position: absolute; inset: 0; margin: auto; width: min(100cqw - var(--seat) - 4px, (100cqh - 80px) * var(--wide), 860px); aspect-ratio: var(--wide); }
+/* 8px more below than above: there the name of a hand and the stats lie under each other */
+.oval { position: absolute; inset: 0 0 8px; margin: auto; width: min(100cqw - var(--seat) - 4px, (100cqh - 88px) * var(--wide), 860px); aspect-ratio: var(--wide); }
 #felt { position: relative; }
 .oval::before { content: ''; position: absolute; inset: 0; border: 7px solid var(--rail); border-radius: 50%; background: radial-gradient(ellipse at 50% 45%, var(--felt-lit), var(--felt) 60%, var(--felt-deep)) padding-box; box-shadow: inset 0 2px 12px rgba(0, 0, 0, .28), 0 8px 20px rgba(0, 0, 0, .2); }
 .seat { position: absolute; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 7px; width: var(--seat); height: 50px; padding: 4px 7px; transform: translate(-50%, -50%); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 2px 7px rgba(0, 0, 0, .22); font-size: 13px; line-height: 1.3; }
@@ -329,7 +330,7 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
 @media (max-width: 620px) {
   /* a phone: the table stands upright and the cards lie above the names */
   #felt { --seat: 104px; height: 530px; }
-  .oval { width: min(100cqw - var(--seat) + 8px, 330px); height: calc(100cqh - 104px); aspect-ratio: auto; }
+  .oval { width: min(100cqw - var(--seat) + 8px, 330px); height: calc(100cqh - 112px); aspect-ratio: auto; }
   .seat { flex-direction: column; gap: 1px; height: 66px; padding: 4px; font-size: 12px; text-align: center; }
   .seat.out:not(:has(.hole, .backs)) { height: 46px; }
   .seat .id { flex: none; width: 100%; }
@@ -395,7 +396,7 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
   #felt { --seat: 98px; }
   .board :is(.pc, .slot) { width: 23px; }
   .mid.two .board :is(.pc, .slot) { width: 22px; }
-  .pot { font-size: 11.5px; }
+  .pot { padding: 1px 5px; font-size: 11px; }
   .pots { max-width: 122px; }
   .prize { max-width: 110px; }
   .seat:is(.left, .right):not(.centre) :is(.pill, .prize, .rank) { max-width: 88px; }
@@ -441,7 +442,7 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
 }
 @media (min-width: 1700px) {
   #felt { --seat: 184px; }
-  .oval { width: min(100cqw - var(--seat) - 4px, (100cqh - 86px) * var(--wide), 1400px); }
+  .oval { width: min(100cqw - var(--seat) - 4px, (100cqh - 94px) * var(--wide), 1400px); }
   #log { flex-basis: 262px; }
   .seat { height: 56px; font-size: 14px; }
   .seat .stk { font-size: 13px; }
@@ -452,7 +453,7 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
 }
 @media (min-width: 2200px) and (min-height: 1100px) { /* a large table: what lies on it grows too */
   #felt { --seat: 208px; }
-  .oval { width: min(100cqw - var(--seat) - 4px, (100cqh - 94px) * var(--wide), 1500px); }
+  .oval { width: min(100cqw - var(--seat) - 4px, (100cqh - 102px) * var(--wide), 1500px); }
   .seat { height: 64px; font-size: 15.5px; }
   .seat .stk { font-size: 14px; }
   .seat .pc { width: 31px; height: 46px; font-size: 19px; }

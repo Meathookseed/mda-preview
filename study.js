@@ -129,12 +129,26 @@ const Seats = (() => {
     at(i).setAttribute('aria-expanded', String(pinned));
     place();
   }
-  // place puts the box beside the strip, inside the window.
+  // place looks for the emptiest spot of the felt near the seat. The box never lies on
+  // its own seat, and rather on the cloth than on the board or another player. It stays
+  // off the buttons and the streets.
   function place() {
-    const b = $('seatbox'), a = at(shown.seat).getBoundingClientRect(), w = b.offsetWidth, h = b.offsetHeight, wide = document.documentElement.clientWidth;
-    const below = a.bottom + 6 + h < innerHeight - 4 || a.top < h + 10;
-    b.style.setProperty('left', Math.round(Math.min(Math.max(a.left + a.width / 2 - w / 2, 8), wide - w - 8)) + 'px');
-    b.style.setProperty('top', Math.round(below ? Math.max(4, Math.min(a.bottom + 6, innerHeight - h - 4)) : a.top - h - 6) + 'px');
+    const b = $('seatbox'), strip = at(shown.seat), seat = strip.parentNode, w = b.offsetWidth, h = b.offsetHeight, rect = (e) => e.getBoundingClientRect();
+    const f = rect($('felt')), s = rect(seat), l = rect(strip), own = { left: Math.min(s.left, l.left) - 6, right: Math.max(s.right, l.right) + 6, top: Math.min(s.top, l.top) - 6, bottom: Math.max(s.bottom, l.bottom) + 6 };
+    const all = (q, weight) => [...$('felt').querySelectorAll(q)].filter((e) => e !== seat).map((e) => [rect(e), weight]);
+    const things = [[own, 100], ...all('.board', 6), ...all('.pot, .front', 4), ...all('.seat', 2)];
+    const over = (a, z, from, to) => Math.max(0, Math.min(z, to) - Math.max(a, from)), away = (a, z, from, to) => Math.max(0, a - to, from - z);
+    const left = Math.max(8, f.left), right = Math.max(left, Math.min(f.right, document.documentElement.clientWidth - 8) - w);
+    const top = Math.max(4, Math.min(f.top, innerHeight - h - 4)), bottom = Math.max(top, Math.min(f.bottom, innerHeight - 4) - h);
+    let best = [Infinity, left, top];
+    for (let x = left; x <= right; x += 8) {
+      for (let y = top; y <= bottom; y += 8) {
+        const cost = things.reduce((sum, [r, weight]) => sum + weight * over(x, x + w, r.left, r.right) * over(y, y + h, r.top, r.bottom), 40 * (away(x, x + w, own.left, own.right) + away(y, y + h, own.top, own.bottom)));
+        if (cost < best[0]) best = [cost, x, y];
+      }
+    }
+    b.style.setProperty('left', Math.round(best[1]) + 'px');
+    b.style.setProperty('top', Math.round(best[2]) + 'px');
   }
   function hide() {
     clearTimeout(soon);
