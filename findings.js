@@ -102,6 +102,31 @@ const Findings = (() => {
     return out.sort((x, y) => list.indexOf(x) - list.indexOf(y));
   }
 
+  /* ---------- one player on Start ---------- */
+  // The same decisions counted in two reports: all answers to a c-bet, and their
+  // two parts, out of position and in position. Folding more is calling less, so
+  // these two are one choice and a raise is another.
+  const WHOLE = 'vs_cbet', PARTS = ['xr', 'ip_raise'];
+  const facesCbet = (g) => g.table.id === WHOLE || PARTS.includes(g.table.id);
+  const sameChoice = (a, b) => facesCbet(a) && facesCbet(b) && (a.col.key === 'raise') === (b.col.key === 'raise');
+  // positional: the part differs from the field in another way than the rest of the
+  // whole does, so both say something. z is the limit of the list.
+  function positional(a, b, z) {
+    const [whole, part] = a.table.id === WHOLE ? [a, b] : [b, a];
+    if (whole.table.id !== WHOLE || !PARTS.includes(part.table.id) || whole.row.key !== 'all' || part.row.key !== 'all' || whole.col.key !== part.col.key) return false;
+    const less = (x, y) => ({ hits: x.hits - y.hits, total: x.total - y.total, deff: Math.max(x.deff || 1, y.deff || 1) });
+    const own = less(whole.own, part.own), field = less(whole.field, part.field), rate = (x) => x.hits / x.total;
+    if (own.total < MIN_REST || field.total < MIN_REST) return false;
+    return Math.abs(rate(part.own) - rate(part.field) - rate(own) + rate(field)) > z * Math.hypot(chance(part.own, part.field), chance(own, field));
+  }
+  // distinct takes the first n of a ranked list of {tab, table, row, col, own, field}:
+  // one per report, and no choice twice.
+  function distinct(list, n, z) {
+    const out = [];
+    for (const g of list) if (out.length < n && out.every((o) => o.tab !== g.tab && (!sameChoice(o, g) || positional(o, g, z)))) out.push(g);
+    return out;
+  }
+
   /* ---------- the address ---------- */
   // Which table is open is no filter, so filter.js and the app do not know it. It
   // stands behind the filters: #reports/turn?compare=types&sub=vs-barrel. Without
@@ -118,6 +143,6 @@ const Findings = (() => {
     const rest = parts.filter((p) => !p.startsWith('sub=')).join('&');
     return [path + (rest && '?' + rest), tb.id];
   }
-  return { STRONG_DELTA_PP, MIN_FINDING_PP, sideBySide, chance, differ, certain, apart, beyond, limit, gap, tier, heads, headline, outside, findings, withSub, takeSub };
+  return { STRONG_DELTA_PP, MIN_FINDING_PP, sideBySide, chance, differ, certain, apart, beyond, limit, gap, tier, heads, headline, outside, findings, distinct, withSub, takeSub };
 })();
 if (typeof module !== 'undefined') module.exports = Findings;

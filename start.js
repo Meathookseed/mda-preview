@@ -159,12 +159,13 @@ const Start = (() => {
   // different. SURE is the limit for a single cell that keeps such a false alarm
   // under 5% for 1,000 cells together (z-test, two-sided, 0.05 / 1000).
   const SURE = 4.06, SHOWN = 3;
-  // gaps ranks cells by the part of the difference that is certain, and takes
-  // the best one of every report, so that they are about different situations.
+  // gaps ranks cells by the part of the difference that is certain. One per report
+  // and no decision twice, so that they are about different situations; rather two
+  // than a repeated third.
   async function gaps(opt) {
     const found = await Promise.all(S.meta.reports.filter((r) => !r.stats).map(async (r) => {
       const [own, field] = await askBoth(r.id, ['player', 'field'], {}, opt);
-      let best = null;
+      const list = [];
       own.tables.forEach((tb, i) => {
         if (tb.id === 'evidence') return; // says where cards come from, not how somebody plays
         tb.data.forEach((d, j) => d.cells.forEach((a, k) => {
@@ -174,12 +175,12 @@ const Start = (() => {
           if (a.total * Math.min(p, 1 - p) < 5) return; // too rare here for the test to hold
           const margin = SURE * 100 * Findings.chance(a, b);
           const sure = Math.abs(a.pct - b.pct) - margin;
-          if (sure > 0 && (!best || sure > best.sure)) best = { sure, tab: r.id, table: tb, row: d, col: tb.cols[k], own: a, field: b };
+          if (sure > 0) list.push({ sure, tab: r.id, table: tb, row: d, col: tb.cols[k], own: a, field: b });
         }));
       });
-      return best;
+      return list;
     }));
-    return found.filter(Boolean).sort((a, b) => b.sure - a.sure).slice(0, SHOWN);
+    return Findings.distinct(found.flat().sort((a, b) => b.sure - a.sure), SHOWN, SURE);
   }
   // IN_WORDS is where a table happens. Its rows are parts of that, apart from those
   // that have words of their own here.
@@ -223,7 +224,7 @@ const Start = (() => {
       box.append(el('div', { class: 'under' }, el('p', { class: 'note' }, spots(sides)), link(t('Open the table'), view(g.tab, 'field', {}), at(g), g.table.id)));
       return box;
     });
-    return card(title, t('The largest differences that chance does not explain, one per report. A difference is not yet a mistake.'), nick, shown,
+    return card(title, t('The largest differences that chance does not explain, one per report, without repeats. A difference is not yet a mistake.'), nick, shown,
       say(list.map((g) => t('{0} ({1} against {2})', inWords(g), pct(g.own), pct(g.field))).join('; ').replace(/^./, (c) => c.toUpperCase()) + '.'),
       links(go(t('Open sample hand'), () => sampleHand(list[0]))));
   }
