@@ -83,8 +83,10 @@ function drawStreets() {
   const shown = moves();
   $('log').firstElementChild.replaceChildren(...Object.entries(placeNames).map(([street, name]) => {
     const own = shown.filter((i) => S.hand.steps[i].street === street), first = own[0], dealt = S.hand.steps[first]?.kind === 'deal';
-    const head = el('button', { class: 'st', disabled: !own.length, ...(dealt && { 'data-i': first, title: said(S.hand.steps[first]), 'aria-label': said(S.hand.steps[first]) }), onclick: () => go(first) },
-      el('span', {}, t(name)), dealt && el('span', { class: 'cg' }, fresh(first).map((c) => card(c))));
+    const open = street !== 'preflop' && Showdown.opening(S.hand, street), ratio = open?.spr != null && 'SPR ' + open.spr.toFixed(2);
+    const say = open && [t('Pot at the start of the street: {0}', amount(open.pot)), ratio && ratio + ': ' + (open.players > 2 ? t('the second largest stack of {0} players over this pot, the most that two of them can play for', open.players) : t('the smaller stack over this pot'))].filter(Boolean).join('. ');
+    const head = el('button', { class: 'st', disabled: !own.length, ...(dealt && { 'data-i': first, title: said(S.hand.steps[first]), 'aria-label': said(S.hand.steps[first]) + (say ? '. ' + say : '') }), onclick: () => go(first) },
+      el('span', {}, t(name)), open && el('span', { class: 'ps', title: say }, el('span', {}, amount(open.pot)), ratio && ' · ' + ratio), dealt && el('span', { class: 'cg' }, fresh(first).map((c) => card(c))));
     const rest = dealt ? own.slice(1) : own;
     // Cards came, but nobody could or did act: say so, an empty column looks broken.
     const idle = dealt && rest.every((i) => S.hand.steps[i].kind === 'deal'), at = S.hand.steps[first];
@@ -123,45 +125,76 @@ function walk(d) {
   const all = moves();
   go(all[Math.min(Math.max(all.indexOf(S.step) + d, 0), all.length - 1)]);
 }
-// badges are what everybody did last on this street: {seat: [text, kind]}.
-function badges() {
+// pills are what everybody did last on this street and what it cost, as in the
+// streets below: a call is what was added, a raise is what it was raised to, and the
+// percentage is the one of the step. {seat: {kind, word, cents, pct, more, hint}}
+function pills() {
   const out = {}, now = S.hand.steps[S.step];
   for (const i of moves()) {
     const s = S.hand.steps[i];
     if (i > S.step) break;
     if (s.street !== now.street) continue;
-    if (s.kind === 'posts') for (const p of posts(s)) { if (p.what !== 'ante' && p.what !== 'dead blind') out[p.seat] = [t(p.what), 'post']; }
-    if (/^(fold|check|call|bet|raise)$/.test(s.kind)) out[s.seat] = [t(s.kind), s.kind];
-    if (s.kind === 'collect') out[s.seat] = [t('wins'), 'wins'];
+    if (s.kind === 'posts') {
+      for (const p of posts(s)) {
+        const old = out[p.seat], ante = p.what === 'ante', say = `${t(p.what)} ${amount(p.cents)}`;
+        // An ante is not part of the bet: it is named only where there is no blind.
+        if (!old || old.kind === 'ante' && !ante) out[p.seat] = { kind: ante ? 'ante' : 'post', word: t(ante || p.what === 'straddle' ? p.what : 'post'), cents: p.cents, hint: old ? `${old.hint}, ${say}` : say };
+        else Object.assign(old, { cents: old.cents + (ante ? 0 : p.cents), hint: `${old.hint}, ${say}` });
+      }
+    }
+    // A fold is shown while it happens; after that the seat is grey, and only chips stay.
+    if (s.kind === 'fold') { if (i === S.step) out[s.seat] = { kind: 'fold', word: t('fold') }; else if (now.bets[s.seat]) out[s.seat] = { kind: 'left', cents: now.bets[s.seat], hint: t('folded') }; else delete out[s.seat]; }
+    if (s.kind === 'check') out[s.seat] = { kind: 'check', word: t('check') };
+    if (/^(call|bet|raise)$/.test(s.kind)) {
+      const allin = s.all_in[s.seat] && !s.stacks[s.seat], call = s.kind === 'call';
+      out[s.seat] = { kind: s.kind, word: t(allin && !call ? 'all-in' : s.kind), cents: s.amount, pct: s.street === 'preflop' ? null : s.pct, more: allin && call && t('all-in'),
+        hint: [said(s).replace(S.hand.seats[s.seat].name, '').replace(/^\s*—?\s*/, '') + extra(s), now.bets[s.seat] !== s.amount && t('on this street {0}', amount(now.bets[s.seat]))].filter(Boolean).join(', ') };
+    }
+    if (s.kind === 'uncalled') out[s.seat] = { kind: 'back', word: t('returned'), cents: s.amount, hint: t('Nobody called this part. In the pot from this street: {0}', amount(now.bets[s.seat])) };
   }
-  now.all_in.forEach((x, i) => { if (x && !now.stacks[i] && !now.folded[i] && out[i]?.[1] !== 'wins') out[i] = [t('all-in'), 'allin']; });
+  now.all_in.forEach((x, i) => { if (x && !now.stacks[i] && !now.folded[i]) out[i] ||= { kind: 'still', word: t('all-in') }; });
   return out;
 }
-function drawBoard(st) {
+const pill = (p) => el('span', { class: 'pill ' + p.kind, title: p.hint || null }, p.cents != null && el('i'), p.word && el('b', {}, p.word), p.cents != null && el('span', {}, amount(p.cents)), (p.pct != null || p.more) && el('small', {}, p.more || Math.round(p.pct) + '%'));
+// prize is what somebody got at the end: first what the hand brought them, then the
+// payout. What it brought is said once all pots are paid.
+function prize(p) {
+  const net = p.net == null ? null : (p.net > 0 ? '+' : p.net < 0 ? '−' : '') + amount(Math.abs(p.net)), got = t('collects {0}', amount(p.got));
+  const word = p.cashout ? 'cash-out' : p.net > 0 ? 'win' : p.split ? 'split' : 'net';
+  const parts = p.parts.length > 1 ? p.parts.map(([from, c]) => `${amount(c)}${t(from)}`).join(', ') : '';
+  const hint = [got + (parts && ` (${parts})`), net && t('put in {0}', amount(p.got - p.net)), net && t('result {0}', net)].filter(Boolean).join(', ');
+  return el('span', { class: 'prize' + (good(p) ? ' good' : ''), title: hint, 'aria-label': hint }, net ? [el('span', {}, el('b', {}, t(word)), ' ', el('span', {}, net)), el('small', {}, got)] : el('span', {}, got));
+}
+// good: a player who won something, and not only got a part of their own money back.
+const good = (p) => p.net == null || p.net > 0 || p.split;
+// marked says whether a card is one of the winning five. Before there is a winner no
+// card is marked.
+const marked = (five, c) => (five ? (five.has(c) ? ' best' : ' rest') : '');
+function drawBoard(st, won) {
   const isNew = fresh(S.step), boards = st.boards.length ? st.boards : [[]];
-  return boards.map((b) => el('div', { class: 'board' }, [0, 1, 2, 3, 4].map((k) => (b[k] ? card(b[k], isNew.includes(b[k]) ? ' new' : '') : el('span', { class: 'slot' })))));
+  return boards.map((b, r) => el('div', { class: 'board' }, [0, 1, 2, 3, 4].map((k) => (b[k] ? card(b[k], (isNew.includes(b[k]) ? ' new' : '') + marked(won[r], b[k])) : el('span', { class: 'slot' })))));
 }
 function drawFelt() {
-  const h = S.hand, st = h.steps[S.step], key = h.steps[S.key], last = badges();
+  const h = S.hand, st = h.steps[S.step], key = h.steps[S.key], last = pills(), end = Showdown.ending(h, S.step);
   // The key player sits at the bottom, the others follow clockwise. All sit on the
   // rail, evenly spread however many there are.
   const past = (kinds) => moves().some((i) => i <= S.step && kinds.test(h.steps[i].kind));
   const paid = past(/^(collect|cashout)$/), swept = paid || past(/^(show|muck)$/); // the winner has the chips; the betting is over and they lie in the pot
   const order = h.seats.map((_, i) => i).sort((a, b) => h.seats[a].num - h.seats[b].num), hero = Math.max(0, order.indexOf(Math.max(0, key.seat)));
   const seats = order.map((i, k) => {
-    const s = h.seats[i], a = Math.PI / 2 + 2 * Math.PI * (k - hero) / order.length, x = Math.cos(a), y = Math.sin(a), out = st.folded[i] || !s.dealt, bet = !swept && st.bets[i];
+    const s = h.seats[i], a = Math.PI / 2 + 2 * Math.PI * (k - hero) / order.length, x = Math.cos(a), y = Math.sin(a), out = st.folded[i] || !s.dealt, did = !swept && last[i], paid = end.paid[i], rank = end.hands[i];
     const side = (y > 0.01 ? ' near' : ' far') + (x < -0.01 ? ' left' : x > 0.01 ? ' right' : ' right centre') + (Math.abs(y) < 0.01 ? ' side' : '');
     const folds = st.kind === 'fold' && st.seat === i; // the cards leave the table with the step after this one
-    const hole = !s.dealt ? null : s.hole.length ? el('span', { class: 'hole' + (s.hole_source === 'summary' ? ' found' : ''), title: s.hole_source === 'summary' ? t('from SUMMARY') : null }, cards(s.hole)) : (!out || folds) && backs();
-    return el('div', { class: 'seat' + side + (st.seat === i ? ' act' : '') + (i === key.seat ? ' key' : '') + (out ? ' out' : ''), vars: { left: 50 + 50 * x + '%', top: 50 + 50 * y + '%' } },
+    const hole = !s.dealt ? null : s.hole.length ? el('span', { class: 'hole' + (s.hole_source === 'summary' ? ' found' : ''), title: s.hole_source === 'summary' ? t('from SUMMARY') : null }, s.hole.map((c) => card(c, marked(end.hole[i], c)))) : (!out || folds) && backs();
+    return el('div', { class: 'seat' + side + (st.seat === i ? ' act' : '') + (paid && good(paid) ? ' won' : '') + (out ? ' out' : ''), vars: { left: 50 + 50 * x + '%', top: 50 + 50 * y + '%' } },
       hole, el('div', { class: 'id' }, el('span', { class: 'nm', title: s.name }, s.name), el('span', { class: 'stk' }, s.dealt ? [tag(i), ' ', amount(st.stacks[i], st.stacks[i] < 100 * h.bb ? 2 : 1)] : t('sitting out'))),
-      last[i] && el('span', { class: 'did ' + last[i][1] }, last[i][0]),
-      (bet || s.num === h.button_seat) && el('div', { class: 'front' }, bet ? el('span', { class: 'bet' }, el('i'), amount(bet)) : '', s.num === h.button_seat && el('span', { class: 'dealer', title: t('Dealer button') }, 'D')));
+      rank && el('span', { class: 'rank' }, [...new Set(rank.filter(Boolean).map(Showdown.words))].join(' / ')),
+      (did || paid || s.num === h.button_seat) && el('div', { class: 'front' }, paid ? prize(paid) : did ? pill(did) : '', s.num === h.button_seat && el('span', { class: 'dealer', title: t('Dealer button') }, 'D')));
   });
   const pots = st.pots.length > 1 && st.pot ? st.pots.map((p, i) => t(i ? 'side {0}' : 'main {0}', amount(p.amount))).join(', ') : '';
   $('felt').replaceChildren(el('div', { class: 'oval' }, seats, el('div', { class: 'mid' + (st.boards.length > 1 ? ' two' : '') },
     el('p', { class: 'pot', title: pots || (swept ? null : t('With the bets of this street')) }, el('i'), el('span', {}, paid ? t('Final pot {0}', amount(h.total_pot)) : t('Pot {0}', amount(st.pot)))),
-    drawBoard(st), pots && el('p', { class: 'pots' }, pots))));
+    drawBoard(st, end.boards), pots && el('p', { class: 'pots' }, pots))));
 }
 function drawStep() {
   const h = S.hand, now = h.steps[S.step], all = moves();
@@ -172,7 +205,7 @@ function drawStep() {
     if (on) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
     if (on && !b.matches('.st')) { // scroll the streets only, never the page
       const at = b.getBoundingClientRect(), all = box.getBoundingClientRect();
-      if (at.top < all.top + 34 || at.bottom > all.bottom) box.scrollTop += at.top - all.top - box.clientHeight / 2;
+      if (at.top < all.top + b.closest('.street').firstChild.offsetHeight + 4 || at.bottom > all.bottom) box.scrollTop += at.top - all.top - box.clientHeight / 2;
     }
   }
   for (const b of $('strip').children) {
