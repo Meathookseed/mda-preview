@@ -77,7 +77,7 @@ const Loading = (() => {
   /* ---------- made-up results ---------- */
   // They have the shape and about the length of real ones; frame hides them.
   // seen is what the last visit showed: with it the first frame fits better.
-  const seen = { hands: 3000000, compare: 'types', months: 2, runs: 1, errors: 8, ...DEFS.seen, ...JSON.parse(localStorage.getItem('seen') || '{}') };
+  const seen = { hands: 3000000, compare: 'types', months: 2, runs: 1, errors: 8, teaser: true, ...DEFS.seen, ...JSON.parse(localStorage.getItem('seen') || '{}') };
   function remember(x) {
     Object.assign(seen, x);
     localStorage.setItem('seen', JSON.stringify(seen));

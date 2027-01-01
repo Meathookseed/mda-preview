@@ -15,6 +15,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .brand { font-weight: 700; font-size: 1.1em; color: var(--accent); white-space: nowrap; }
 .brand small { font-weight: 400; font-size: .8em; color: var(--soft); }
 @media (max-width: 1100px) { .brand small { display: none; } }
+@media (max-width: 1400px) { :lang(ru) .brand small { display: none; } } /* longer words: the header stays one line */
 nav { display: flex; gap: 4px; margin-right: auto; }
 nav a { padding: 12px; color: var(--soft); text-decoration: none; border-bottom: 2px solid transparent; }
 nav a.on { color: var(--ink); border-color: var(--accent); font-weight: 600; }
@@ -349,22 +350,64 @@ td.num, th.num { text-align: right !important; font-variant-numeric: tabular-num
 }
 /* Start: a short first screen */
 #screen-start { max-width: 1500px; margin: 0 auto; }
-#screen-start h1 { font-size: 22px; margin: 18px 0 4px; }
-.lead { margin: 0 0 16px; color: var(--soft); font-size: 15px; }
-.pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+#screen-start h1 { font-size: 22px; margin: 4px 0; }
+.lead { margin: 0 0 2px; color: var(--soft); font-size: 15px; }
+.local { margin: 0 0 12px; color: var(--soft); font-size: 13px; }
+.top { margin-bottom: 14px; }
+.pills { display: flex; flex-wrap: wrap; gap: 8px; }
+/* The buttons stand beside the title, so that the cards begin higher up. */
+@media (min-width: 1100px) {
+  .top { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 20px; align-items: center; margin-bottom: 12px; }
+  .top .pills { grid-area: 1 / 2; }
+  .top :is(.lead, .local) { grid-column: 1 / -1; }
+  .top .local { margin: 0; }
+  .cards:has(> :nth-child(3)) { grid-template-columns: 1fr 1fr 1.25fr; } /* the third has the most to say */
+}
+@media (min-width: 1100px) and (max-width: 1340px) {
+  #screen-start h1 { font-size: 20px; }
+  .top .pills a { padding: 7px 13px; }
+  .cards:has(> :nth-child(3)) { grid-template-columns: 1fr 1fr 1.35fr; }
+  .cards > :nth-child(3) h3 { font-size: 12px; }
+}
 .pills a { color: inherit; background: var(--panel); border: 1px solid var(--line); text-decoration: none; border-radius: 99px; padding: 8px 16px; }
 .pills a:first-child { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; margin-bottom: 14px; }
-.cards article { display: flex; flex-direction: column; padding: 16px 18px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; margin-bottom: 12px; }
+.cards article { display: flex; flex-direction: column; padding: 12px 18px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .cards h2 { margin: 0 0 4px; }
-.cards article > p { margin: 0 0 12px; color: var(--soft); }
-.bars { margin-bottom: 12px; }
-.bars h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
-.bar { display: grid; grid-template-columns: minmax(76px, 36%) 1fr 52px; align-items: center; gap: 8px; padding: 2px 0; font-size: 13px; }
+.cards article > p { margin: 0 0 8px; color: var(--soft); }
+.bars { margin-bottom: 8px; }
+.bars h3 { margin: 0 0 2px; font-size: 13px; font-weight: 600; line-height: 1.35; }
+.bar { display: grid; grid-template-columns: minmax(76px, 36%) 1fr 52px; align-items: center; gap: 8px; padding: 1px 0; font-size: 13px; line-height: 1.35; }
 .bar i { height: 14px; border-radius: 3px; background: linear-gradient(var(--accent), var(--accent)) 0 / var(--p) 100% no-repeat, rgba(var(--tint), .12); }
 .bar i.second { background-image: linear-gradient(var(--mark-line), var(--mark-line)); }
 .bar b { text-align: right; font-variant-numeric: tabular-nums; }
 .links { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: auto; }
+/* The numbers of a card in words, right below them. */
+.cards article > .say { margin: 0 0 6px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--ink); line-height: 1.4; }
+.under { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
+/* One hand behind the river card, and how the program is used. */
+.teaser { position: relative; display: flex; align-items: center; gap: 8px 22px; margin-bottom: 12px; padding: 9px 18px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.teaser:hover { border-color: var(--accent); }
+.teaser p { min-width: 0; margin: 0; }
+.teaser :is(b, .size, .by, .held) { display: block; }
+.teaser :is(.size, .by) { color: var(--soft); font-size: 13px; }
+.teaser .by { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.teaser .held { white-space: nowrap; }
+.teaser .total { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.teaser .link::after { content: ''; position: absolute; inset: 0; border-radius: 8px; } /* all of it can be clicked */
+.teaser .link:focus-visible { outline: 0; }
+.teaser .link:focus-visible::after { outline: 2px solid var(--accent); }
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 16px; margin: 0; padding: 10px 0 0; border-top: 1px solid var(--line); list-style: none; counter-reset: step; color: var(--soft); font-size: 13px; }
+.steps li { display: flex; gap: 8px; counter-increment: step; }
+.steps li::before { content: counter(step); color: var(--accent); font-weight: 700; }
+.steps li + li::before { content: '→\a0 ' counter(step); }
+@media (max-width: 900px) {
+  .teaser { flex-wrap: wrap; }
+  .teaser > p:first-child, .teaser .link { flex-basis: 100%; }
+  .teaser .total { margin-left: 0; }
+  .steps { grid-template-columns: minmax(0, 1fr); }
+  .steps li + li::before { content: counter(step); }
+}
 .links a, .bars a { padding: 4px 0; font-weight: 600; text-decoration: none; }
 .links a:hover, .bars a:hover { text-decoration: underline; }
 button.link { padding: 4px 0; border: 0; background: none; color: var(--accent); font-weight: 600; text-align: left; }
@@ -392,9 +435,9 @@ button.link:hover { text-decoration: underline; }
 #nick label, .cards .nick { color: var(--soft); font-size: 13px; }
 .nick input, #nick input { width: 170px; }
 #nick input { padding: 4px 8px; }
-.cards .nick { margin-bottom: 12px; }
+.cards .nick { margin-bottom: 8px; }
 .bars a { font-size: 13px; }
-.bars .note { margin: 2px 0 0; }
+.bars .note { margin: 0; padding: 4px 0 0; }
 .flash { animation: flash 3.2s ease-out; }
 @keyframes flash { 0%, 55% { box-shadow: inset 0 0 0 99px rgba(224, 169, 46, .24); } 100% { box-shadow: inset 0 0 0 99px transparent; } }
 @media (max-width: 960px) {

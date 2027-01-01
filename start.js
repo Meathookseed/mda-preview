@@ -52,11 +52,16 @@ const Start = (() => {
     return groups.map(([title, list]) => el('div', { class: 'bars' }, el('h3', {}, title), list.map(([who, c, second]) => el('div', { class: 'bar', title: t('{0} of {1}', num(c.hits), num(c.total)) },
       el('span', {}, who), el('i', { class: second ? 'second' : '', vars: { '--p': (100 * c.pct / top).toFixed(1) + '%' } }), el('b', {}, c.total ? c.pct.toFixed(1) + '%' : '–')))));
   }
-  const spots = (groups) => t('Spots: {0}', groups.map(([n, c]) => `${n} ${num(c.total)}`).join(', '));
+  const spots = (groups) => t('Spots: {0}', groups.map(([n, c]) => `${n} ${num(c.total)}`).join(' · '));
   const go = (text, f) => el('button', { class: 'link', onclick: guard(f) }, text + ' →');
   const card = (title, text, ...body) => el('article', {}, el('h2', {}, title), el('p', {}, text), body.flat());
   const links = (...list) => el('div', { class: 'links' }, list);
   const few = (list) => list.some((c) => c.low);
+  // say is the line above the links: the numbers of the card in words. It is made
+  // from these numbers and claims a difference only if it is certain (BR-22).
+  const say = (text) => el('p', { class: 'say' }, text);
+  const pct = (c) => c.pct.toFixed(1) + '%';
+  const higher = (a, b) => a.pct > b.pct && Findings.certain(a, b);
 
   /* ---------- regs and fish ---------- */
   // missing says why a group cannot be described yet, or is ''.
@@ -74,14 +79,20 @@ const Start = (() => {
     const groups = ['1', '4'].map((col) => { const [a, b] = reps.map((r) => pick(r, 'cbet', 'all', col)); return [t('Bet {0} of the pot', t(a.col)), [[t('Regs'), a], [t('Fish'), b, true]]]; });
     const why = known && missing(known, pair.types, groups[0][1].map(([, c]) => c));
     if (why) return { title, why };
-    return card(title, text, bars(groups), el('p', { class: 'note' }, spots(groups[0][1])), links(link(t('Open Flop table'), view('flop_cbet', 'types', FLOP), columns('cbet', ['1', '4']))));
+    return card(title, text, bars(groups), el('p', { class: 'note' }, spots(groups[0][1])), say(flopWords(...groups.flatMap(([, list]) => list.map(([, c]) => c)))), links(link(t('Open Flop table'), view('flop_cbet', 'types', FLOP), columns('cbet', ['1', '4']))));
   }
+  const flopWords = (small, smallFish, big, bigFish) => (higher(small, smallFish) && higher(bigFish, big)
+    ? t('Regs bet small more often ({0} against {1}), fish bet big more often ({2} against {3}): the tags separate two styles of play.', pct(small), pct(smallFish), pct(bigFish), pct(big))
+    : t('These two sizes do not clearly separate regs from fish in these hands.'));
+  const riverWords = (air, airDeep, strong, strongDeep) => (higher(air, airDeep) && higher(strongDeep, strong)
+    ? t('Deep all-ins hold fewer bluffs: air falls from {0} to {1}, straight or better rises from {2} to {3}.', pct(air), pct(airDeep), pct(strong), pct(strongDeep))
+    : t('No certain difference between an overbet and a deep all-in in these hands.'));
   function riverCard(reg, known) {
     const title = t('River: overbet and deep all-in'), keys = ['5', '100d'];
-    const groups = ['air', 'straight_flush_plus'].map((col) => { const two = keys.map((row) => pick(reg, 'shown', row, col)); return [t(two[0].col), two.map((c, i) => [t(c.row), c, i > 0])]; });
+    const groups = ['air', 'straight_flush_plus'].map((col) => { const two = keys.map((row) => pick(reg, 'shown', row, col)); return [t(two[0].col), two.map((c, i) => [i ? t(c.row) : t('{0}, not all-in', t(c.row)), c, i > 0])]; }); // BR-04: a bet that covers the opponent is in the all-in rows
     const why = known && missing(known, ['reg'], groups[0][1].map(([, c]) => c));
     if (why) return { title, why };
-    return card(title, t('What regs show down after a big river bet that was called: a bet over the pot against a deep all-in.'), bars(groups), el('p', { class: 'note' }, spots(groups[0][1])),
+    return card(title, t('What regs show down after a big river bet that was called: a bet over the pot against a deep all-in.'), bars(groups), el('p', { class: 'note' }, spots(groups[0][1])), say(riverWords(...groups.flatMap(([, list]) => list.map(([, c]) => c)))),
       links(link(t('Open River table'), view('river', 'types', {}), rows('shown', keys))));
   }
 
@@ -97,10 +108,43 @@ const Start = (() => {
       links(el('a', { href: linkOf(view('overview', '', {})) }, t('Open the Overview') + ' →')));
   }
 
+  /* ---------- a hand behind the river card ---------- */
+  // The newest called deep all-in of a reg with a straight or better, from the list
+  // that a click on this number opens. In stream mode the server has already taken
+  // the names out of it.
+  const DEEP = { table: 'shown', row: '100d', col: 'straight_flush_plus' };
+  const sameSpot = (a) => (b) => b.hand_id === a.hand_id && b.seq === a.seq;
+  async function askHand(opt) {
+    const q = new URLSearchParams({ report: 'river', label: 'reg', ...defaults(S.meta.base), ...defaults(filtersOf('river')), ...DEEP, offset: 0 });
+    return (await get('/api/spots?' + q, opt)).spots.find((s) => s.hole && s.board);
+  }
+  const teaser = (s) => el('article', { class: 'teaser' },
+    el('p', {}, el('b', {}, t('Sample hand from the River report')), el('span', { class: 'size' }, t('Deep all-in, {0}% of the pot', Math.round(s.size_pct)))),
+    el('span', { class: 'cg' }, cards(s.board)),
+    el('p', {}, el('span', { class: 'by' }, `${s.position.replace('_', '/')} ${s.player}`), el('span', { class: 'held' }, el('span', { class: 'cg' }, cards(s.hole)), ' ', el('span', {}, t(s.strength)))),
+    el('p', { class: 'total' }, t('Final pot {0}', t('{0} bb', digits((s.total_pot / s.bb).toLocaleString('en-US', { maximumFractionDigits: 1 })))),
+      el('span', { class: 'size' }, t('{0} at {1}', money(s.total_pot, s.currency), `${money(s.sb, s.currency)}/${money(s.bb, s.currency)}`))),
+    go(t('Open in Hand review'), () => openHand(s)));
+  function openHand(s) {
+    const tb = S.meta.reports.find((r) => r.id === 'river').tables.find((x) => x.id === DEEP.table), at = (list, key) => list.find((x) => x.key === key);
+    return openAt(view('river', 'types', {}), tb, at(tb.rows, DEEP.row), at(tb.cols, DEEP.col), 0, sameSpot(s));
+  }
+  const teaserFrame = () => {
+    const box = teaser({ position: 'BTN', player: 'x'.repeat(10), size_pct: 150, board: 'Ah Kd 9c 6s 2h', hole: 'Ac Ad', strength: 'Straight or better', total_pot: 1400, sb: 5, bb: 10, currency: 'USD' });
+    box.inert = true;
+    return Loading.frame(box, 'p:first-child .size, .pc, .by, .held > span:last-child, .total');
+  };
+
   /* ---------- the first visit ---------- */
+  // What needs no explanation but decides whether somebody goes on. The time is
+  // from docs/benchmarks.md.
+  const local = () => el('p', { class: 'local', title: t('3,555,005 hands on the computer this was developed on. The time depends on processor and disk.') }, t('100% local · No PostgreSQL · No cloud or telemetry · 3.5M hands imported in about a minute'));
+  const steps = () => el('ol', { class: 'steps', 'aria-label': t('How it works') },
+    [t('Import your hand history folder'), t('Compare regs, fish or one player with the field'), t('Open the hands behind a number and export them as .txt')].map((x) => el('li', {}, x)));
   const welcome = () => el('div', { class: 'welcome' },
     el('h1', {}, t('Start with your hand histories')),
     el('p', { class: 'lead' }, t('SpotCheck shows how regs, fish and single players really play, counted from your own hands. Everything stays on this computer.')),
+    local(),
     el('ol', {},
       el('li', {}, t('Check that PokerStars saves hand histories: it is an option in its settings.')),
       el('li', {}, t('Import the .txt files. They are usually here:'),
@@ -137,6 +181,34 @@ const Start = (() => {
     }));
     return found.filter(Boolean).sort((a, b) => b.sure - a.sure).slice(0, SHOWN);
   }
+  // IN_WORDS is where a table happens. Its rows are parts of that, apart from those
+  // that have words of their own here.
+  const IN_WORDS = {
+    cbet: () => t('on the flop as the preflop raiser'), vs_cbet: () => t('against a c-bet'),
+    barrel: () => t('on the turn after a c-bet'), delayed: () => t('on the turn after checking the flop'), vs_barrel: () => t('against a turn barrel'), vs_delayed: () => t('against a delayed c-bet'),
+    shown: () => t('when a river bet is called'), vs_river: () => t('against a river bet'),
+    xr: () => t('out of position against a c-bet'), ip_raise: () => t('in position against a c-bet'), follow: () => t('on the turn after a flop raise'),
+    spots: () => t('before the flop'), 'spots/vs_open': () => t('against an open'), 'spots/opener_vs_3bet': () => t('against a 3-bet after opening'),
+    vs_open: () => t('against an open'), vs_open_callers: () => t('against an open'), vs_3bet: () => t('against a 3-bet after opening'),
+  };
+  // The tables about raising a c-bet are named after the raise. Above another action
+  // that would read like the answer to a raise, so here they say what is faced.
+  const HEADS = { xr: () => t('Facing a c-bet, out of position'), ip_raise: () => t('Facing a c-bet, in position') };
+  const headOf = ({ table, row, col }) => `${HEADS[table.id] ? HEADS[table.id]() : t(table.title)} · ${t(row.label)}, ${t(col.label)}`;
+  // inWords says what the player does more or less often than the field.
+  function inWords({ table, row, col, own, field }) {
+    const whole = IN_WORDS[table.id + '/' + row.key], more = own.pct > field.pct, size = t(col.label);
+    const where = (whole || IN_WORDS[table.id])() + (whole || row.key === 'all' ? '' : ', ' + t(row.label));
+    if (table.id === 'shown') return t(more ? 'shows more of "{0}" {1}' : 'shows less of "{0}" {1}', size, where);
+    switch (col.key) {
+      case 'check': return t(more ? 'checks more often {0}' : 'checks less often {0}', where);
+      case 'fold': return t(more ? 'folds more often {0}' : 'folds less often {0}', where);
+      case 'call': return t(more ? 'calls more often {0}' : 'calls less often {0}', where);
+      case 'raise': return t(more ? 'raises more often {0}' : 'raises less often {0}', where);
+      case '100': return t(more ? 'goes all-in more often {0}' : 'goes all-in less often {0}', where);
+    }
+    return t(more ? 'bets {0} more often {1}' : 'bets {0} less often {1}', size, where);
+  }
   // playerCard draws the third card: list are the differences, null before a
   // nickname is chosen.
   function playerCard(list) {
@@ -147,30 +219,32 @@ const Start = (() => {
     const at = (g) => () => { const td = trs(g.table.id)[g.table.data.indexOf(g.row)].querySelectorAll('td'), k = g.table.cols.indexOf(g.col); return [2, 3, 4].map((x) => td[x + 3 * k]); };
     const shown = list.map((g) => {
       const sides = [[t('Field'), g.field], [playerName(S.player), g.own, true]]; // order and colours of the reports
-      const [box] = bars([[`${t(g.table.title)}: ${t(g.row.label)}, ${t(g.col.label)}`, sides]]);
-      box.append(el('p', { class: 'note' }, spots(sides)), link(t('Open the table'), view(g.tab, 'field', {}), at(g), g.table.id));
+      const [box] = bars([[headOf(g), sides]]);
+      box.append(el('div', { class: 'under' }, el('p', { class: 'note' }, spots(sides)), link(t('Open the table'), view(g.tab, 'field', {}), at(g), g.table.id)));
       return box;
     });
     return card(title, t('The largest differences that chance does not explain, one per report. A difference is not yet a mistake.'), nick, shown,
+      say(list.map((g) => t('{0} ({1} against {2})', inWords(g), pct(g.own), pct(g.field))).join('; ').replace(/^./, (c) => c.toUpperCase()) + '.'),
       links(go(t('Open sample hand'), () => sampleHand(list[0]))));
   }
   // sampleHand opens a hand behind a difference, with known cards if there is one.
-  async function sampleHand(g) {
-    apply(view(g.tab, 'field', {}));
-    S.sub[g.tab] = g.table.id;
+  const sampleHand = (g) => openAt(view(g.tab, 'field', {}), g.table, g.row, g.own.hits ? g.col : null, 1, (s) => s.hole);
+  // openAt opens the hands behind a cell, at the first one that is wanted.
+  async function openAt(v, table, row, col, side, wanted) {
+    apply(v);
+    S.sub[S.tab] = table.id;
     S.loaded = false; // the table behind "Back to the report" is loaded there
-    const col = g.own.hits ? g.col : null;
-    await openSpots({ table: g.table.id, row: g.row.key, col: col ? col.key : '' }, [g.table.title, g.row.label, col && col.label].filter(Boolean), 1);
-    const known = S.spots ? S.spots.spots.findIndex((s) => s.hole) : 0;
-    if (known > 0) await select(known);
+    await openSpots({ table: table.id, row: row.key, col: col ? col.key : '' }, [table.title, row.label, col && col.label].filter(Boolean), side);
+    const at = S.spots ? S.spots.spots.findIndex(wanted) : 0;
+    if (at > 0) await select(at);
   }
 
   /* ---------- the empty frames ---------- */
-  const NUMBERS = '.bar b, .bars .note, article > .note';
+  const NUMBERS = '.bar b, .bars .note, article > .note, .say';
   // empty turns a card with made-up numbers into its frame. why is a note, if there
   // will be no numbers.
   function empty(box, why) {
-    if (why) box.querySelectorAll('.bars .note, .bars a, article > .note').forEach((x) => x.remove());
+    if (why) box.querySelectorAll('.under, article > .note, .say').forEach((x) => x.remove());
     Loading.frame(box, NUMBERS, why);
     for (const x of box.querySelectorAll('.bars, .links')) x.inert = true;
     if (why) box.querySelector('.bars').before(Loading.note(why));
@@ -198,12 +272,27 @@ const Start = (() => {
     const pill = (text, href, more = '') => el('a', { href: S.draft ? '#start' : href, class: 'pill' + more }, text), slots = [flopFrame(), riverFrame(), playerFrame()];
     const title = el('h1', {}, [t('{0} hands', n >= 1e6 ? t('{0}M', (n / 1e6).toFixed(2)) : num(n)), t(f.options.find((o) => o.value === kind).label), t('{0} players', '3–6')].join(' · '));
     if (S.draft) Loading.blank(title);
-    $('screen-start').replaceChildren(title,
+    $('screen-start').replaceChildren(el('div', { class: 'top' }, title,
       el('p', { class: 'lead' }, t('Examples from the tables under Reports. Everything is computed on this computer, from your own hands.')),
-      el('div', { class: 'pills' }, [homeCompare === 'types' && pill(t('Compare regs and fish'), linkOf(view('flop_cbet', 'types', {}))), S.player && pill(t('Inspect {0}', playerName(S.player)), linkOf(view('flop_cbet', 'field', {})), ' inspect'), pill(t('Open full tables'), '#reports')]),
+      local(),
+      el('div', { class: 'pills' }, [homeCompare === 'types' && pill(t('Compare regs and fish'), linkOf(view('flop_cbet', 'types', {}))), S.player && pill(t('Inspect {0}', playerName(S.player)), linkOf(view('flop_cbet', 'field', {})), ' inspect'), pill(t('Open full tables'), '#reports')])),
       el('div', { class: 'cards' }, slots),
-      el('p', { class: 'note' }, t('These are only examples.') + ' ', el('a', { href: '#reports' }, t('See the full breakdown under Reports')), '.'));
+      Loading.seen.teaser ? teaserFrame() : '',
+      el('p', { class: 'note' }, t('These are only examples.') + ' ', el('a', { href: '#reports' }, t('See the full breakdown under Reports')), '.'),
+      steps());
     return slots;
+  }
+  // putTeaser shows a hand below the cards. Without the river card, or without such
+  // a hand, there is none: the card has the link to the table anyway.
+  async function putTeaser(wanted) {
+    const box = $('screen-start'), cards = box.querySelector('.cards'), frame = box.querySelector('.teaser'), job = Loading.begin('teaser', frame || cards);
+    const s = wanted && await askHand({ signal: job.signal }).catch(() => null);
+    if (!job.now() || !cards.isConnected) return;
+    if (s && frame) frame.replaceWith(teaser(s));
+    else if (s) box.querySelector(':scope > .note').before(teaser(s));
+    else frame?.remove();
+    Loading.remember({ teaser: !!s });
+    job.end();
   }
   async function draw() {
     const box = $('screen-start'), n = S.meta.hands;
@@ -240,7 +329,9 @@ const Start = (() => {
         slots[1].remove();
         slots[0].replaceWith(...ready);
         job.end();
+        return made[1] && !made[1].why;
       });
+      quick.then(putTeaser);
     } else if (playerFor !== S.player + '|') { // another player
       const pill = box.querySelector('.inspect'), href = S.player && linkOf(view('flop_cbet', 'field', {}));
       if (pill && S.player) pill.replaceWith(el('a', { href, class: 'pill inspect' }, t('Inspect {0}', playerName(S.player))));

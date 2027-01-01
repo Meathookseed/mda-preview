@@ -23,9 +23,10 @@ tr.no-hands span { position: sticky; left: 12px; }
 #rawmode button:disabled, #exportmode label:has(input:disabled) { opacity: .55; cursor: default; }
 /* stream mode, to be seen at once */
 #stream:not(.live) { border-color: var(--accent); color: var(--accent); font-weight: 600; }
-.trystream { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 0 0 16px; padding: 10px 14px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; background: var(--panel); }
-.trystream p { margin: 0; }
+.trystream { display: flex; align-items: center; justify-content: space-between; gap: 6px 16px; margin: 0 0 12px; padding: 5px 8px 5px 14px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; background: var(--panel); }
+.trystream p { margin: 0; font-size: 13px; }
 .trystream.on b { color: var(--accent); }
-.trystream button { flex: none; }
+.trystream button { flex: none; padding: 4px 12px; }
+#screen-start .cards h2 { scroll-margin-top: 16px; }
 /* the hint that the example player is made up */
 .pills small { color: var(--soft); }
