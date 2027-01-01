@@ -215,35 +215,6 @@
     }
     for (const id of ['base', 'who', 'filters', 'nick']) new MutationObserver(limits).observe(document.getElementById(id), { childList: true, subtree: true }); // options change in place
 
-    // After "Try it" the names it has changed are marked once: the one of the third
-    // card and the one of the hand below the cards.
-    const markNames = () => {
-      if (!stream.enabled || !sessionStorage.getItem('tried')) return;
-      sessionStorage.removeItem('tried');
-      const left = ['.cards article:nth-child(3):not(.skel) h2', '.teaser:not(.skel) .by'];
-      const seen = new MutationObserver(() => {
-        for (const x of [...left]) {
-          const e = S.draft ? null : start.querySelector(x);
-          if (!e) continue;
-          left.splice(left.indexOf(x), 1);
-          e.classList.add('flash');
-          setTimeout(() => e.classList.remove('flash'), 3200);
-        }
-        if (!left.length) seen.disconnect();
-      });
-      seen.observe(start, { childList: true, subtree: true });
-    };
-
-    // Below the cards: stream mode, to try with one click.
-    const tryStream = () => {
-      const on = stream.enabled, cards = start.querySelector('.cards');
-      if (!cards || start.querySelector('.trystream')) return;
-      const text = !on ? t('hides nicknames, hand numbers, tables and dates while you share your screen.')
-        : visible() ? t('everybody except {0} is hidden.', visible()) : t('the sample player is now {0}, and hands show only Player1 to Player6.', Stream.label(TOKEN));
-      const act = on ? el('button', { popovertarget: 'streambox' }, t('Change')) : el('button', { class: 'primary', onclick: guard(() => { sessionStorage.setItem('tried', '1'); start.querySelector('.cards article:last-child h2').scrollIntoView({ block: 'nearest' }); return Stream.set({ enabled: true, keep: false, player: '' }); }) }, t('Try it'));
-      cards.after(el('div', { class: 'trystream' + (on ? ' on' : ''), role: 'note' }, el('p', {}, el('b', {}, on ? t('Stream mode is on:') : t('Stream mode')), ' ', text), act));
-    };
-
     // Below the cards: what the program covers, and how to reach its author.
     const start = document.getElementById('screen-start');
     // The player of the examples is nobody a visitor could know.
@@ -253,9 +224,13 @@
       pill.title = t('A made-up nickname: one player of the sample hands, compared with everybody else.');
       pill.append(' ', el('small', {}, t('sample player')));
     };
-    markNames();
+    // The third card says in a hint what its text has no room for.
+    const caveat = () => {
+      const p = start.querySelector('.cards article:nth-child(3) > h2 + p');
+      if (p && !p.title) p.title = t('A difference is not yet a mistake.');
+    };
+    new MutationObserver(caveat).observe(start, { childList: true, subtree: true });
     new MutationObserver(() => {
-      tryStream();
       samplePlayer();
       if (!start.querySelector('.cards') || start.querySelector('.offer')) return;
       const links = P.contact.flatMap((c, i) => [i ? ', ' : '', c.url ? el('a', { href: c.url, target: '_blank', rel: 'noopener' }, c.name) : el('b', {}, c.name)]).filter(Boolean);
